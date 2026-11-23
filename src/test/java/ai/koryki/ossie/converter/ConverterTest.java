@@ -29,7 +29,9 @@ class ConverterTest {
         return Stream.of(
                 "tpcds_semantic_model.yaml",
                 "flights.semantic_model.yaml",
-                "sap_business_partner.semantic_model.yaml");
+                "sap_business_partner.semantic_model.yaml",
+                // apache/ossie compliance/query/scott
+                "scott_model.ossie.yaml");
     }
 
     private static OssieModel example(String file) throws IOException {

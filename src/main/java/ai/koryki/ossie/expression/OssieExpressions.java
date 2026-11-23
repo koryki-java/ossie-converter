@@ -213,6 +213,61 @@ public final class OssieExpressions {
         return out.toString();
     }
 
+    /**
+     * The expression as KQL writes it: keywords in lower case, {@code COUNT(*)} as {@code count()}
+     * and {@code CAST(x AS DOUBLE)} as {@code to_double(x)}.
+     */
+    public static String toKql(String expression) {
+        String lowered = lowerKeywords(expression);
+        int[] cps = lowered.codePoints().toArray();
+        return kql(parse(lowered), cps);
+    }
+
+    private static String kql(ParseTree node, int[] cps) {
+        if (node instanceof OssieExpressionParser.FunctionCallContext call
+                && call.STAR() != null
+                && call.withinGroup() == null
+                && call.filterClause() == null
+                && call.overClause() == null) {
+            return call.name.getText() + "()";
+        }
+        if (node instanceof OssieExpressionParser.CastExprContext cast
+                && cast.CAST() != null
+                && cast.dataType()
+                        .getText()
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .matches("double|doubleprecision")) {
+            return "to_double(" + kql(cast.expr(), cps) + ")";
+        }
+        if (node instanceof org.antlr.v4.runtime.tree.TerminalNode t) {
+            return t.getSymbol().getType() == org.antlr.v4.runtime.Token.EOF ? "" : t.getText();
+        }
+        StringBuilder out = new StringBuilder();
+        int pos = -1;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            ParseTree child = node.getChild(i);
+            org.antlr.v4.runtime.Token start =
+                    child instanceof org.antlr.v4.runtime.tree.TerminalNode t
+                            ? t.getSymbol()
+                            : ((org.antlr.v4.runtime.ParserRuleContext) child).getStart();
+            org.antlr.v4.runtime.Token stop =
+                    child instanceof org.antlr.v4.runtime.tree.TerminalNode t
+                            ? t.getSymbol()
+                            : ((org.antlr.v4.runtime.ParserRuleContext) child).getStop();
+            if (start == null
+                    || stop == null
+                    || start.getType() == org.antlr.v4.runtime.Token.EOF) {
+                continue;
+            }
+            if (pos >= 0 && start.getStartIndex() > pos) {
+                out.append(new String(cps, pos, start.getStartIndex() - pos));
+            }
+            out.append(kql(child, cps));
+            pos = stop.getStopIndex() + 1;
+        }
+        return out.toString();
+    }
+
     private static void walk(ParseTree node, java.util.function.Consumer<ParseTree> visitor) {
         visitor.accept(node);
         for (int i = 0; i < node.getChildCount(); i++) {

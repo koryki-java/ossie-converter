@@ -150,7 +150,7 @@ final class MetricsToMeasures {
         }
         String expression =
                 OssieExpressions.mapReferences(sql, resolver)
-                        .map(OssieExpressions::lowerKeywords)
+                        .map(OssieExpressions::toKql)
                         .orElse(null);
         Built home = own != null ? own : target[0];
         if (expression == null || (datasets != null && datasets.size() != 1)) {
