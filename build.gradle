@@ -1,0 +1,54 @@
+plugins {
+    alias(libs.plugins.antlr)
+    alias(libs.plugins.spotless)
+    id 'java-library'
+}
+
+description = 'Converts Apache Ossie semantic models (Layer 1: datasets, fields, relationships) ' +
+        'to and from the koryki catalog.'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    antlr libs.antlr4
+    implementation(libs.antlr4.runtime)
+
+    // The koryki catalog (Schema, Model) is part of this library's public signatures.
+    api libs.koryki.core
+
+    // Named aggregates over a catalog: where the Ossie metrics will go.
+    api libs.koryki.measures
+
+    api libs.jackson.databind
+    api libs.jackson.annotations
+    implementation libs.jackson.dataformat.yaml
+
+    testImplementation platform(libs.junit.bom)
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+// The antlr plugin puts the ANTLR *tool* on 'api'; consumers only need the runtime.
+configurations.named('api') {
+    setExtendsFrom(extendsFrom.findAll { it.name != 'antlr' })
+}
+
+tasks.named('generateGrammarSource', AntlrTask) {
+    arguments += ['-visitor', '-long-messages', '-Werror', '-package', 'ai.koryki.ossie.expression']
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging { exceptionFormat 'full' }
+}
+
+spotless {
+    java {
+        target 'src/**/*.java'
+        googleJavaFormat(libs.versions.google.java.format.get()).aosp()
+    }
+}

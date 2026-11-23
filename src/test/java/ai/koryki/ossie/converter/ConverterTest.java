@@ -1,0 +1,304 @@
+package ai.koryki.ossie.converter;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.koryki.catalog.domain.Entity;
+import ai.koryki.catalog.schema.Column;
+import ai.koryki.catalog.schema.Relation;
+import ai.koryki.catalog.schema.Schema;
+import ai.koryki.catalog.schema.Table;
+import ai.koryki.ossie.OssieIO;
+import ai.koryki.ossie.model.Dataset;
+import ai.koryki.ossie.model.OssieModel;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+class ConverterTest {
+
+    static Stream<String> examples() {
+        return Stream.of(
+                "tpcds_semantic_model.yaml",
+                "flights.semantic_model.yaml",
+                "sap_business_partner.semantic_model.yaml");
+    }
+
+    private static OssieModel example(String file) throws IOException {
+        try (InputStream in = ConverterTest.class.getResourceAsStream(file)) {
+            return OssieIO.read(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("examples")
+    void upstreamExamplesAreValid(String file) throws IOException {
+        OssieModel m = example(file);
+        assertEquals(List.of(), OssieValidator.validate(m));
+    }
+
+    @ParameterizedTest
+    @MethodSource("examples")
+    void upstreamExamplesSurviveYamlAndJson(String file) throws IOException {
+        OssieModel m = example(file);
+        assertEquals(m, OssieIO.read(OssieIO.toYaml(m)));
+        assertEquals(m, OssieIO.read(OssieIO.toJson(m)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("examples")
+    void upstreamExamplesBecomeACatalogAndComeBack(String file) throws IOException {
+        OssieModel m = example(file);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        assertEquals(m.datasets().size(), c.schema().getTables().size() + skipped(c));
+        assertEquals(c.schema().getTables().size(), c.model().getEntities().size());
+
+        OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
+        assertEquals(List.of(), OssieValidator.validate(back));
+        for (Dataset d : back.datasets()) {
+            Dataset original = m.dataset(d.name()).orElseThrow();
+            if (c.schema().getSchemaPrefix() != null) {
+                assertEquals(original.source(), d.source());
+            } else {
+                // sources in different schemas: the catalog has one prefix, so only the table stays
+                assertTrue(original.source().endsWith(d.source()), d.source());
+                assertTrue(c.notes().stream().anyMatch(n -> n.contains("different qualifiers")));
+            }
+            assertEquals(original.primaryKey(), d.primaryKey(), d.name());
+            assertEquals(original.description(), d.description());
+        }
+    }
+
+    private static int skipped(CatalogConversion c) {
+        return (int) c.notes().stream().filter(n -> n.contains("dataset skipped")).count();
+    }
+
+    @Test
+    void tpcdsInDetail() throws IOException {
+        CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
+        Schema schema = c.schema();
+        assertEquals("tpcds.public", schema.getSchemaPrefix());
+        Table sales = schema.getTable("store_sales").orElseThrow();
+        assertEquals(
+                1,
+                sales.getColumns().stream()
+                        .filter(x -> x.getName().equals("ss_item_sk"))
+                        .findFirst()
+                        .map(Column::getPkPos)
+                        .orElseThrow());
+        assertEquals(
+                2,
+                sales.getColumns().stream()
+                        .filter(x -> x.getName().equals("ss_ticket_number"))
+                        .findFirst()
+                        .map(Column::getPkPos)
+                        .orElseThrow());
+        assertFalse(schema.getRelations().isEmpty());
+        Relation r = schema.getRelations().get(0);
+        assertTrue(schema.getTable(r.getStartTable()).isPresent());
+        assertTrue(schema.getTable(r.getEndTable()).isPresent());
+        assertEquals(r.getStartColumns().size(), r.getEndColumns().size());
+        assertTrue(c.notes().stream().anyMatch(n -> n.contains("metric")), c.notes().toString());
+    }
+
+    @Test
+    void fieldNameAndColumnMayDiffer() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: customers
+                            source: crm.cust
+                            primary_key: [id]
+                            fields:
+                              - name: id
+                                expression: {sql: cust_id}
+                              - name: full_name
+                                expression: {sql: first_name || ' ' || last_name}
+                        """);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        Table t = c.schema().getTable("cust").orElseThrow();
+        assertEquals(List.of("cust_id"), t.getColumns().stream().map(Column::getName).toList());
+        Entity e = c.model().getEntity("customers").orElseThrow();
+        assertEquals("cust_id", e.getAttribute("id").orElseThrow().getColumn());
+        assertTrue(c.notes().get(0).contains("full_name"));
+
+        OssieModel back = CatalogToOssie.convert(c.schema(), c.model()).model();
+        assertEquals("crm.cust", back.datasets().get(0).source());
+        assertEquals("cust_id", back.datasets().get(0).fields().get(0).expression().sql());
+        assertEquals(List.of("id"), back.datasets().get(0).primaryKey());
+    }
+
+    @Test
+    void relationDetailsSurviveTheRoundTripAsAnExtension() {
+        Schema s = new Schema("shop");
+        Table a = new Table("a");
+        Column id = new Column("Order Id");
+        id.setPkPos(1);
+        a.addColumn(id);
+        a.addColumn(new Column("b_id"));
+        Table b = new Table("b");
+        b.addColumn(new Column("id"));
+        s.addTable(a);
+        s.addTable(b);
+        Relation r = new Relation("a_b");
+        r.setStartTable("a");
+        r.setEndTable("b");
+        r.addStartColumn("b_id");
+        r.addEndColumn("id");
+        r.setCondition("a.x > b.y");
+        r.setSymmetric(true);
+        s.addRelation(r);
+
+        OssieConversion o = CatalogToOssie.convert(s, null);
+        assertEquals(List.of(), OssieValidator.validate(o.model()));
+        assertEquals(
+                "\"Order Id\"", o.model().datasets().get(0).fields().get(0).expression().sql());
+        assertEquals(List.of("Order Id"), o.model().datasets().get(0).primaryKey());
+
+        Relation back =
+                OssieToCatalog.convert(OssieIO.read(OssieIO.toYaml(o.model())))
+                        .schema()
+                        .getRelation("a_b")
+                        .orElseThrow();
+        assertEquals("a.x > b.y", back.getCondition());
+        assertTrue(back.isSymmetric());
+        assertEquals(List.of("b_id"), back.getStartColumns());
+    }
+
+    @Test
+    void theValidatorFindsWhatTheSchemaCannot() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: a
+                            source: t
+                            primary_key: [nope]
+                            fields:
+                              - name: x
+                                expression: {sql: "x +"}
+                              - name: X
+                                expression: {sql: x}
+                        relationships:
+                          - name: r
+                            from: a
+                            to: missing
+                            from_columns: [x]
+                            to_columns: [y, z]
+                        """);
+        List<String> messages = OssieValidator.validate(m).stream().map(Issue::toString).toList();
+        assertTrue(
+                messages.stream().anyMatch(s -> s.contains("fields[x].expression")),
+                messages.toString());
+        assertTrue(messages.stream().anyMatch(s -> s.contains("duplicate field")));
+        assertTrue(messages.stream().anyMatch(s -> s.contains("'nope'")));
+        assertTrue(messages.stream().anyMatch(s -> s.contains("unknown dataset 'missing'")));
+        assertTrue(messages.stream().anyMatch(s -> s.contains("equally long")));
+        assertThrows(IllegalArgumentException.class, () -> OssieToCatalog.convert(m));
+    }
+
+    @Test
+    void aQuerySourceIsNotATable() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: q
+                            source: SELECT 1 AS x
+                            fields:
+                              - name: x
+                                expression: {sql: x}
+                        """);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        assertTrue(c.schema().getTables().isEmpty());
+        assertTrue(c.notes().get(0).contains("query"));
+    }
+
+    @Test
+    void metricsOfOneDatasetBecomeMeasures() throws IOException {
+        CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
+        // dataset-scoped
+        var quantity = c.measures().find("store_sales", "total_quantity").orElseThrow();
+        assertEquals("sum(ss_quantity)", quantity.getExpression());
+        assertEquals("INTEGER", quantity.getConcept().getTypeFamily());
+        // model-scoped, over one dataset: dataset.field becomes the column
+        var sales = c.measures().find("store_sales", "total_sales").orElseThrow();
+        assertEquals("sum(ss_ext_sales_price)", sales.getExpression());
+        assertEquals("DECIMAL", sales.getConcept().getTypeFamily());
+        // across datasets: not a measure
+        assertTrue(c.measures().find("store_sales", "customer_lifetime_value").isEmpty());
+        assertTrue(
+                c.notes().stream().anyMatch(n -> n.startsWith("customer_lifetime_value")),
+                c.notes().toString());
+        // what is kept is a valid measure catalog of the schema
+        ai.koryki.measure.catalog.MeasureCheck.check(c.schema(), c.measures());
+    }
+
+    @Test
+    void measuresComeBackAsMetrics() throws IOException {
+        CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
+        OssieConversion o = CatalogToOssie.convert(c.schema(), c.model(), c.measures());
+        assertEquals(List.of(), OssieValidator.validate(o.model()));
+        var metric =
+                o.model().dataset("store_sales").orElseThrow().metrics().stream()
+                        .filter(m -> m.name().equals("total_quantity"))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals("sum(ss_quantity)", metric.expression().sql());
+        assertEquals(ai.koryki.ossie.model.DataType.INTEGER, metric.datatype());
+    }
+
+    @Test
+    void sourceColumnsFieldRenamesAndRefusals() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: orders
+                            source: s.o
+                            fields:
+                              - name: amount
+                                expression: {sql: o_amount}
+                            metrics:
+                              - name: revenue
+                                expression: {sql: SUM(amount) + SUM(source.o_tax)}
+                              - name: rank
+                                expression: {sql: RANK() OVER (ORDER BY amount)}
+                              - name: plain
+                                expression: {sql: amount}
+                              - name: o_amount
+                                expression: {sql: SUM(amount)}
+                        """);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        assertEquals(
+                "sum(o_amount) + sum(o_tax)",
+                c.measures().find("o", "revenue").orElseThrow().getExpression());
+        // o_tax is a column of the table, though no field exposes it
+        assertTrue(
+                c.schema().getTable("o").orElseThrow().getColumns().stream()
+                        .anyMatch(col -> col.getName().equals("o_tax")));
+        assertEquals(1, c.measures().measuresOf("o").size());
+        assertEquals(3, c.notes().size(), c.notes().toString());
+
+        OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
+        assertEquals(
+                "sum(amount) + sum(source.o_tax)",
+                back.datasets().get(0).metrics().get(0).expression().sql());
+    }
+}

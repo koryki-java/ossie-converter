@@ -1,0 +1,14 @@
+rootProject.name = 'ai.koryki.ossie-converter'
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+
+    repositories {
+        // Only koryki's own artifacts may come from the local repository (koryki-core is
+        // published there while it is a SNAPSHOT). Everything else comes from Central.
+        mavenLocal {
+            content { includeGroupByRegex 'ai\\.koryki(\\..+)?' }
+        }
+        mavenCentral()
+    }
+}
