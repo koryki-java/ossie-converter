@@ -174,7 +174,7 @@ public final class CatalogToOssie {
                             null,
                             a.getLabel(),
                             first(a.getDescription(), a.getComment()),
-                            null,
+                            TypeMapping.dataType(TypeMapping.of(columns.get(key(column)), schema)),
                             null,
                             List.of()));
         }
@@ -200,7 +200,7 @@ public final class CatalogToOssie {
                             null,
                             null,
                             null,
-                            null,
+                            TypeMapping.dataType(TypeMapping.of(c, schema)),
                             null,
                             List.of()));
             synthetic.add(c.getName());

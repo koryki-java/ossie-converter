@@ -66,10 +66,8 @@ final class MeasuresToMetrics {
             KorykiStash.describe(stash, m.getDescription(), description);
             Map<String, Object> concept = KorykiStash.sub(stash, "concept");
             DataType type = dataType(m, schema);
-            // a concept of nothing but the type family is what the datatype says again
-            if (concept.size() == 1
-                    && type != null
-                    && concept.get("typeFamily").equals(MetricsToMeasures.typeFamily(type))) {
+            // a concept of nothing but the type is what the datatype says again
+            if (type != null && concept.equals(KorykiStash.map(TypeMapping.concept(type)))) {
                 stash.remove("concept");
             }
             metrics.add(
@@ -90,20 +88,8 @@ final class MeasuresToMetrics {
         if (concept == null && m.getConceptRef() != null && schema.getConcepts() != null) {
             concept = schema.getConcepts().get(m.getConceptRef());
         }
-        if (concept == null || concept.getTypeFamily() == null) {
-            return null;
-        }
-        return switch (concept.getTypeFamily()) {
-            case "TEXT" -> DataType.STRING;
-            case "INTEGER" -> DataType.INTEGER;
-            case "DECIMAL" -> DataType.DECIMAL;
-            case "FLOAT" -> DataType.FLOAT;
-            case "BOOLEAN" -> DataType.BOOLEAN;
-            case "DATE" -> DataType.DATE;
-            case "TIME" -> DataType.TIME;
-            case "TIMESTAMP" -> DataType.DATE_TIME;
-            default -> null;
-        };
+        DataType type = TypeMapping.dataType(concept);
+        return type == DataType.OPAQUE ? null : type;
     }
 
     private static String first(String... candidates) {

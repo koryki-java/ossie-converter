@@ -1,14 +1,12 @@
 package ai.koryki.ossie.converter;
 
 import ai.koryki.catalog.schema.Column;
-import ai.koryki.catalog.schema.Concept;
 import ai.koryki.catalog.schema.Table;
 import ai.koryki.kql.KQLReader;
 import ai.koryki.measure.catalog.Measure;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.converter.OssieToCatalog.Built;
 import ai.koryki.ossie.expression.OssieExpressions;
-import ai.koryki.ossie.model.DataType;
 import ai.koryki.ossie.model.Dataset;
 import ai.koryki.ossie.model.DialectExpression;
 import ai.koryki.ossie.model.Metric;
@@ -195,11 +193,7 @@ final class MetricsToMeasures {
         }
         Measure measure = new Measure(m.name(), expression);
         measure.setDescription(m.description());
-        if (m.datatype() != null && typeFamily(m.datatype()) != null) {
-            Concept concept = new Concept();
-            concept.setTypeFamily(typeFamily(m.datatype()));
-            measure.setConcept(concept);
-        }
+        measure.setConcept(m.datatype() == null ? null : TypeMapping.concept(m.datatype()));
         restore(m, measure);
         measures.add(table.getName(), measure);
     }
@@ -231,9 +225,9 @@ final class MetricsToMeasures {
         measure.setComment(stashed.getComment());
         measure.setConceptRef(stashed.getConceptRef());
         measure.setDescription(KorykiStash.restoreDescription(stash, m.description()));
-        String family = m.datatype() == null ? null : typeFamily(m.datatype());
         if (stashed.getConcept() != null
-                && (family == null || family.equals(stashed.getConcept().getTypeFamily()))) {
+                && (m.datatype() == null
+                        || m.datatype() == TypeMapping.dataType(stashed.getConcept()))) {
             measure.setConcept(stashed.getConcept());
         }
     }
@@ -250,19 +244,5 @@ final class MetricsToMeasures {
         } catch (Exception e) {
             return "not an expression of KQL";
         }
-    }
-
-    static String typeFamily(DataType type) {
-        return switch (type) {
-            case STRING -> "TEXT";
-            case INTEGER -> "INTEGER";
-            case DECIMAL -> "DECIMAL";
-            case FLOAT -> "FLOAT";
-            case BOOLEAN -> "BOOLEAN";
-            case DATE -> "DATE";
-            case TIME -> "TIME";
-            case DATE_TIME, DATE_TIME_TZ -> "TIMESTAMP";
-            case OPAQUE -> null;
-        };
     }
 }

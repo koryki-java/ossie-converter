@@ -5,6 +5,7 @@ import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.domain.Link;
 import ai.koryki.catalog.domain.Model;
 import ai.koryki.catalog.schema.Column;
+import ai.koryki.catalog.schema.Concept;
 import ai.koryki.catalog.schema.Index;
 import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
@@ -12,6 +13,7 @@ import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.expression.OssieExpressions;
+import ai.koryki.ossie.model.DataType;
 import ai.koryki.ossie.model.Dataset;
 import ai.koryki.ossie.model.Field;
 import ai.koryki.ossie.model.NonportableExtension;
@@ -106,6 +108,7 @@ public final class OssieToCatalog {
         entity.setDescription(d.description());
         Map<String, Column> columns = new LinkedHashMap<>();
         Map<String, String> columnOfField = new LinkedHashMap<>();
+        Map<String, DataType> types = new LinkedHashMap<>();
         for (Field f : d.fields()) {
             Optional<String> column =
                     f.expression().portable().flatMap(OssieExpressions::columnName);
@@ -115,6 +118,22 @@ public final class OssieToCatalog {
             }
             String c = column.get();
             columnOfField.put(key(f.name()), c);
+            if (f.datatype() != null) {
+                DataType earlier = types.putIfAbsent(key(c), f.datatype());
+                if (earlier != null && earlier != f.datatype()) {
+                    notes.add(
+                            d.name()
+                                    + "."
+                                    + f.name()
+                                    + ": the column '"
+                                    + c
+                                    + "' is "
+                                    + earlier
+                                    + " already; "
+                                    + f.datatype()
+                                    + " left out");
+                }
+            }
             columns.computeIfAbsent(
                     key(c),
                     k -> {
@@ -160,7 +179,31 @@ public final class OssieToCatalog {
             table.setIndexes(indexes);
         }
         restore(d, table, entity);
+        types.forEach((column, type) -> setType(columns.get(column), type));
         return new Built(table, entity, columnOfField);
+    }
+
+    /**
+     * The type of the column as the field says it. A concept the column has already, from the
+     * extension, stays if it says the same; if not, its type is changed and the rest kept.
+     */
+    private static void setType(Column column, DataType type) {
+        if (type == DataType.OPAQUE || column.getConceptRef() != null) {
+            return;
+        }
+        Concept existing = column.getConcept();
+        if (existing != null && TypeMapping.dataType(existing) == type) {
+            return;
+        }
+        Concept derived = TypeMapping.concept(type);
+        if (existing == null) {
+            column.setConcept(derived);
+        } else {
+            existing.setTypeFamily(derived.getTypeFamily());
+            existing.setTypeEncoding(derived.getTypeEncoding());
+            // the physical type of the old one no longer fits
+            existing.setDialectType(null);
+        }
     }
 
     /** Puts back what {@link CatalogToOssie} kept of the table and its entity. */

@@ -19,11 +19,11 @@ copied unchanged into `src/main/antlr/ai/koryki/ossie/expression/`.
 | relationship | `Relation` and `Link`; field names are resolved to columns |
 | `label`, `description` | the same on `Attribute`, `Entity`, `Table` |
 | metric: one aggregate over one dataset | `Measure` of its table (`CatalogConversion.measures()`) |
-| metric `datatype` | type family of the measure's concept |
+| `datatype` of a field or metric | `Concept.typeFamily` of the column's (measure's) concept: String `TEXT`, Integer `INTEGER`, Decimal `DECIMAL`, Float `FLOAT`, Boolean `BOOLEAN`, Date `DATE`, Time `TIME`, DateTime `TIMESTAMP`, DateTimeTz `TIMESTAMP` with encoding `INSTANT`. Opaque has no concept; families Ossie has no type for (`BLOB`, `JSON`, ...) read back as Opaque |
 
 Not representable, and reported in `notes()` of the result instead of dropped silently: computed
 fields, datasets whose `source` is a query, and datasets in different schemas (the catalog has
-one `schemaPrefix`). `datatype` of fields, `dimension` and `ai_context` are not mapped.
+one `schemaPrefix`). `dimension` and `ai_context` are not mapped.
 
 ### Metrics and measures
 
@@ -48,7 +48,7 @@ attribute names becomes a field of its own, marked in the extension, so keys and
 Where the converter fills a description from a comment, the extension notes the original; a description
 that is changed in Ossie wins over the extension.
 
-**Ossie → catalog → Ossie is not**: `ai_context`, field `datatype`, `dimension`, computed fields and
+**Ossie → catalog → Ossie is not**: `ai_context`, `dimension`, computed fields and
 metrics across datasets have no counterpart in the catalog and are dropped, and reported in `notes()`.
 
 ## Use

@@ -301,4 +301,58 @@ class ConverterTest {
                 "sum(amount) + sum(o_tax)",
                 back.datasets().get(0).metrics().get(0).expression().sql());
     }
+
+    @ParameterizedTest
+    @MethodSource("examples")
+    void fieldDataTypesSurviveTheCatalog(String file) throws IOException {
+        OssieModel m = example(file);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
+        for (Dataset d : m.datasets()) {
+            Dataset b = back.dataset(d.name()).orElse(null);
+            for (var f : d.fields()) {
+                if (f.datatype() == null
+                        || b == null
+                        || b.fields().stream().noneMatch(x -> x.name().equals(f.name()))) {
+                    continue; // a computed field, or one of a dataset that was left out
+                }
+                var g =
+                        b.fields().stream()
+                                .filter(x -> x.name().equals(f.name()))
+                                .findFirst()
+                                .get();
+                assertEquals(f.datatype(), g.datatype(), d.name() + "." + f.name());
+            }
+        }
+    }
+
+    @Test
+    void theTypeIsTheTypeFamilyOfTheConcept() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: t
+                            source: s.t
+                            fields:
+                              - {name: a, expression: {sql: a}, datatype: Decimal}
+                              - {name: b, expression: {sql: b}, datatype: DateTimeTz}
+                              - {name: c, expression: {sql: c}, datatype: DateTime}
+                              - {name: d, expression: {sql: d}, datatype: Opaque}
+                              - {name: e, expression: {sql: e}}
+                        """);
+        Table t = OssieToCatalog.convert(m).schema().getTable("t").orElseThrow();
+        var byName =
+                t.getColumns().stream()
+                        .collect(java.util.stream.Collectors.toMap(Column::getName, x -> x));
+        assertEquals("DECIMAL", byName.get("a").getConcept().getTypeFamily());
+        assertEquals("TIMESTAMP", byName.get("b").getConcept().getTypeFamily());
+        assertEquals("INSTANT", byName.get("b").getConcept().getTypeEncoding());
+        assertEquals("TIMESTAMP", byName.get("c").getConcept().getTypeFamily());
+        assertEquals(null, byName.get("c").getConcept().getTypeEncoding());
+        assertEquals(null, byName.get("d").getConcept());
+        assertEquals(null, byName.get("e").getConcept());
+    }
 }
