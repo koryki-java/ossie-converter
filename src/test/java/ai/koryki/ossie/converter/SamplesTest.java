@@ -41,7 +41,7 @@ class SamplesTest {
         OssieModel ossie = OssieIO.read(text);
 
         CatalogConversion c = OssieToCatalog.convert(ossie);
-        Util.write(c.schema(), dir.resolve("2-catalog-schema.json").toFile());
+        Util.write(c.schema(), dir.resolve("2-catalog-db.json").toFile());
         Util.write(c.model(), dir.resolve("2-catalog-model.json").toFile());
         MeasureCatalogLoader.write(c.measures(), dir.resolve("2-catalog-measures.json").toFile());
         Files.writeString(dir.resolve("2-catalog-notes.txt"), String.join("\n", c.notes()) + "\n");
