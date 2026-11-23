@@ -10,6 +10,7 @@ import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
+import ai.koryki.measure.Measures;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.expression.OssieExpressions;
 import ai.koryki.ossie.model.Dataset;
@@ -86,7 +87,7 @@ public final class CatalogToOssie {
                         d.withMetrics(
                                 MeasuresToMetrics.convert(
                                         d,
-                                        measures.measuresOf(table.getName()),
+                                        Measures.of(measures, table.getName()),
                                         fieldOfColumn.get(key(table.getName())),
                                         schema,
                                         notes)));

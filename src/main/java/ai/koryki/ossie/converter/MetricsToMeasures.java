@@ -3,6 +3,7 @@ package ai.koryki.ossie.converter;
 import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Table;
 import ai.koryki.kql.KQLReader;
+import ai.koryki.measure.Measures;
 import ai.koryki.measure.catalog.Measure;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.converter.OssieToCatalog.Built;
@@ -182,7 +183,7 @@ final class MetricsToMeasures {
             List<String> notes) {
         Table table = home.table();
         if (table.getColumns().stream().anyMatch(c -> c.getName().equalsIgnoreCase(m.name()))
-                || measures.measuresOf(table.getName()).stream()
+                || Measures.of(measures, table.getName()).stream()
                         .anyMatch(x -> x.getName().equalsIgnoreCase(m.name()))) {
             notes.add(
                     where
@@ -195,7 +196,7 @@ final class MetricsToMeasures {
         measure.setDescription(m.description());
         measure.setConcept(m.datatype() == null ? null : TypeMapping.concept(m.datatype()));
         restore(m, measure);
-        measures.add(table.getName(), measure);
+        Measures.add(measures, table.getName(), measure);
     }
 
     private static List<String> columnsOf(

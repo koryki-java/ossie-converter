@@ -10,6 +10,7 @@ import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
+import ai.koryki.measure.Measures;
 import ai.koryki.ossie.OssieIO;
 import ai.koryki.ossie.model.Dataset;
 import ai.koryki.ossie.model.OssieModel;
@@ -232,20 +233,20 @@ class ConverterTest {
     void metricsOfOneDatasetBecomeMeasures() throws IOException {
         CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
         // dataset-scoped
-        var quantity = c.measures().find("store_sales", "total_quantity").orElseThrow();
+        var quantity = Measures.find(c.measures(), "store_sales", "total_quantity").orElseThrow();
         assertEquals("sum(ss_quantity)", quantity.getExpression());
         assertEquals("INTEGER", quantity.getConcept().getTypeFamily());
         // model-scoped, over one dataset: dataset.field becomes the column
-        var sales = c.measures().find("store_sales", "total_sales").orElseThrow();
+        var sales = Measures.find(c.measures(), "store_sales", "total_sales").orElseThrow();
         assertEquals("sum(ss_ext_sales_price)", sales.getExpression());
         assertEquals("DECIMAL", sales.getConcept().getTypeFamily());
         // across datasets: not a measure
-        assertTrue(c.measures().find("store_sales", "customer_lifetime_value").isEmpty());
+        assertTrue(Measures.find(c.measures(), "store_sales", "customer_lifetime_value").isEmpty());
         assertTrue(
                 c.notes().stream().anyMatch(n -> n.startsWith("customer_lifetime_value")),
                 c.notes().toString());
         // what is kept is a valid measure catalog of the schema
-        ai.koryki.measure.catalog.MeasureCheck.check(c.schema(), c.measures());
+        ai.koryki.measure.MeasureCheck.check(c.schema(), c.measures());
     }
 
     @Test
@@ -288,12 +289,12 @@ class ConverterTest {
         CatalogConversion c = OssieToCatalog.convert(m);
         assertEquals(
                 "sum(o_amount) + sum(o_tax)",
-                c.measures().find("o", "revenue").orElseThrow().getExpression());
+                Measures.find(c.measures(), "o", "revenue").orElseThrow().getExpression());
         // o_tax is a column of the table, though no field exposes it
         assertTrue(
                 c.schema().getTable("o").orElseThrow().getColumns().stream()
                         .anyMatch(col -> col.getName().equals("o_tax")));
-        assertEquals(1, c.measures().measuresOf("o").size());
+        assertEquals(1, Measures.of(c.measures(), "o").size());
         assertEquals(3, c.notes().size(), c.notes().toString());
 
         OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
