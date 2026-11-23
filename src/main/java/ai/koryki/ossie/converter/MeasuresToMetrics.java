@@ -6,6 +6,7 @@ import ai.koryki.measure.catalog.Measure;
 import ai.koryki.ossie.expression.OssieExpressions;
 import ai.koryki.ossie.model.DataType;
 import ai.koryki.ossie.model.Dataset;
+import ai.koryki.ossie.model.DialectExpression;
 import ai.koryki.ossie.model.Expression;
 import ai.koryki.ossie.model.Metric;
 import java.util.ArrayList;
@@ -51,19 +52,35 @@ final class MeasuresToMetrics {
                                                                     + OssieExpressions.identifier(
                                                                             parts.get(0)))
                             .orElse(null);
-            if (expression == null) {
-                notes.add(where + ": the expression is not an Ossie expression; measure left out");
-                continue;
-            }
+            // KQL that Ossie cannot express stays as it is, as an expression of its own dialect
+            Expression written =
+                    expression != null
+                            ? Expression.of(expression)
+                            : new Expression(
+                                    null,
+                                    List.of(
+                                            new DialectExpression(
+                                                    MetricsToMeasures.KQL, m.getExpression())));
             String description = first(m.getDescription(), m.getComment(), m.getLabel());
+            Map<String, Object> stash = KorykiStash.map(m, "name", "expression");
+            KorykiStash.describe(stash, m.getDescription(), description);
+            Map<String, Object> concept = KorykiStash.sub(stash, "concept");
+            DataType type = dataType(m, schema);
+            // a concept of nothing but the type family is what the datatype says again
+            if (concept.size() == 1
+                    && type != null
+                    && concept.get("typeFamily").equals(MetricsToMeasures.typeFamily(type))) {
+                stash.remove("concept");
+            }
             metrics.add(
                     new Metric(
                             m.getName(),
-                            Expression.of(expression),
+                            written,
                             description,
-                            dataType(m, schema),
+                            type,
                             null,
-                            List.of()));
+                            KorykiStash.write(
+                                    stash.isEmpty() ? Map.of() : Map.of("measure", stash))));
         }
         return metrics;
     }

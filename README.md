@@ -37,8 +37,19 @@ across datasets, a window metric or a name that is already a column of the table
 In the other direction every measure becomes a dataset-scoped metric: columns are renamed to the fields
 that expose them, a column no field exposes is written `source.column`.
 
-The other direction (`CatalogToOssie`) keeps what a `Relation` has beyond columns (`condition`,
-`symmetric`, wording) in a `KORYKI` entry of `nonportable_extensions`, and reads it back.
+### Round trip
+
+**catalog → Ossie → catalog is lossless**, tested with the Northwind schema, model and measures through
+YAML text. What Ossie has no place for is kept in `nonportable_extensions` under the vendor `KORYKI`, as
+the other converters do: labels, comments, concepts, notions, nullability, indexes, members, the
+semantic model's links, relations that are conditions and not foreign keys, and measures whose KQL is not
+an Ossie expression (those are written as an expression of the dialect `KQL`). A column that no
+attribute names becomes a field of its own, marked in the extension, so keys and relations can name it.
+Where the converter fills a description from a comment, the extension notes the original; a description
+that is changed in Ossie wins over the extension.
+
+**Ossie → catalog → Ossie is not**: `ai_context`, field `datatype`, `dimension`, computed fields and
+metrics across datasets have no counterpart in the catalog and are dropped, and reported in `notes()`.
 
 ## Use
 

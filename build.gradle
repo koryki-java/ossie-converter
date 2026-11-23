@@ -27,6 +27,9 @@ dependencies {
     api libs.jackson.annotations
     implementation libs.jackson.dataformat.yaml
 
+    // A real catalog (schema, model, measures) to round-trip.
+    testImplementation libs.koryki.northwind.catalog
+
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher

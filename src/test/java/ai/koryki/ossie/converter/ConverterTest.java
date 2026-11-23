@@ -298,7 +298,7 @@ class ConverterTest {
 
         OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
         assertEquals(
-                "sum(amount) + sum(source.o_tax)",
+                "sum(amount) + sum(o_tax)",
                 back.datasets().get(0).metrics().get(0).expression().sql());
     }
 }

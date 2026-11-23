@@ -94,23 +94,52 @@ public final class CatalogToOssie {
         }
 
         List<Relationship> relationships = new ArrayList<>();
+        List<Map<String, Object>> unexported = new ArrayList<>();
         for (Relation r : schema.getRelations()) {
             Relationship rel = relationship(r, datasetOfTable, fieldOfColumn, notes);
             if (rel != null) {
                 relationships.add(rel);
+            } else {
+                // not a foreign key of fields (a condition, say): Ossie has no relationship for
+                // it, the extension keeps it
+                unexported.add(KorykiStash.map(r));
             }
         }
         String name = first(schema.getName(), semantic.getName(), "model");
+        String exported = first(schema.getDescription(), schema.getComment());
+        Map<String, Object> stash = new LinkedHashMap<>();
+        Map<String, Object> schemaStash = KorykiStash.map(schema, "name", "tables", "relations");
+        KorykiStash.describe(schemaStash, schema.getDescription(), exported);
+        KorykiStash.put(stash, "schema", schemaStash);
+        if (!unexported.isEmpty()) {
+            KorykiStash.put(stash, "relations", unexported);
+            KorykiStash.put(
+                    stash,
+                    "relationOrder",
+                    schema.getRelations().stream().map(Relation::getName).toList());
+        }
+        if (model != null) {
+            Map<String, Object> modelStash = KorykiStash.map(model, "entities", "links");
+            if (name.equals(schema.getName())) {
+                modelStash.remove("name");
+            }
+            KorykiStash.describe(modelStash, model.getDescription(), exported);
+            KorykiStash.put(stash, "model", modelStash);
+            KorykiStash.put(
+                    stash,
+                    "links",
+                    model.getLinks().stream().map(l -> KorykiStash.map(l)).toList());
+        }
         OssieModel ossie =
                 new OssieModel(
                         OssieModel.VERSION,
                         name,
-                        first(schema.getDescription(), schema.getComment()),
+                        exported,
                         null,
                         datasets,
                         relationships,
                         List.of(),
-                        List.of());
+                        KorykiStash.write(stash));
         return new OssieConversion(ossie, notes);
     }
 
@@ -149,6 +178,33 @@ public final class CatalogToOssie {
                             null,
                             List.of()));
         }
+        // a column no attribute names is still a column: keys and relations may use it
+        List<String> synthetic = new ArrayList<>();
+        for (Column c : table.getColumns()) {
+            if (fieldOfColumn.containsKey(key(c.getName()))) {
+                continue;
+            }
+            if (fields.stream().anyMatch(f -> f.name().equalsIgnoreCase(c.getName()))) {
+                notes.add(
+                        entity.getName()
+                                + "."
+                                + c.getName()
+                                + ": the name is taken; column left out");
+                continue;
+            }
+            fieldOfColumn.put(key(c.getName()), c.getName());
+            fields.add(
+                    new Field(
+                            c.getName(),
+                            Expression.of(OssieExpressions.identifier(c.getName())),
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            List.of()));
+            synthetic.add(c.getName());
+        }
         List<String> primaryKey =
                 table.getColumns().stream()
                         .filter(c -> c.getPkPos() > 0)
@@ -172,20 +228,66 @@ public final class CatalogToOssie {
         if (schema.getSchemaPrefix() != null && !schema.getSchemaPrefix().isBlank()) {
             source = schema.getSchemaPrefix() + "." + source;
         }
+        String exported =
+                first(
+                        entity.getDescription(),
+                        table.getDescription(),
+                        entity.getComment(),
+                        table.getComment());
         return new Dataset(
                 entity.getName(),
                 source,
                 primaryKey,
                 uniqueKeys,
-                first(
-                        entity.getDescription(),
-                        table.getDescription(),
-                        entity.getComment(),
-                        table.getComment()),
+                exported,
                 null,
                 fields,
                 List.of(),
-                List.of());
+                KorykiStash.write(stash(table, entity, synthetic, exported)));
+    }
+
+    /** What Ossie has no place for in a table, its entity and their columns and attributes. */
+    private static Map<String, Object> stash(
+            Table table, Entity entity, List<String> synthetic, String exported) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, Object> t = KorykiStash.map(table, "name", "columns");
+        KorykiStash.describe(t, table.getDescription(), exported);
+        List<String> exposed = new ArrayList<>();
+        for (Attribute a : entity.getAttributes()) {
+            String c = a.getColumn() != null ? a.getColumn() : a.getName();
+            if (exposed.stream().noneMatch(x -> x.equalsIgnoreCase(c))) {
+                exposed.add(c);
+            }
+        }
+        List<String> names = table.getColumns().stream().map(Column::getName).toList();
+        if (!names.equals(exposed)) {
+            t.put("columnOrder", names);
+        }
+        KorykiStash.put(data, "table", t);
+        Map<String, Object> e = KorykiStash.map(entity, "name", "attributes");
+        KorykiStash.describe(e, entity.getDescription(), exported);
+        KorykiStash.put(data, "entity", e);
+        List<Map<String, Object>> columns = new ArrayList<>();
+        for (Column c : table.getColumns()) {
+            Map<String, Object> m = KorykiStash.map(c);
+            boolean unexposed = exposed.stream().noneMatch(x -> x.equalsIgnoreCase(c.getName()));
+            if (unexposed
+                    || m.keySet().stream().anyMatch(k -> !k.equals("name") && !k.equals("pkPos"))) {
+                columns.add(m);
+            }
+        }
+        KorykiStash.put(data, "columns", columns);
+        List<Map<String, Object>> attributes = new ArrayList<>();
+        for (Attribute a : entity.getAttributes()) {
+            Map<String, Object> m = KorykiStash.map(a, "label", "column");
+            KorykiStash.describe(m, a.getDescription(), first(a.getDescription(), a.getComment()));
+            if (m.keySet().stream().anyMatch(k -> !k.equals("name"))) {
+                attributes.add(m);
+            }
+        }
+        KorykiStash.put(data, "attributes", attributes);
+        KorykiStash.put(data, "syntheticFields", synthetic);
+        return data;
     }
 
     /**
@@ -219,7 +321,9 @@ public final class CatalogToOssie {
         List<String> start = fields(r.getStartColumns(), fieldOfColumn.get(key(r.getStartTable())));
         List<String> end = fields(r.getEndColumns(), fieldOfColumn.get(key(r.getEndTable())));
         if (from == null || to == null || start == null || end == null || start.isEmpty()) {
-            notes.add(r.getName() + ": an end or a column has no dataset or field; left out");
+            notes.add(
+                    r.getName()
+                            + ": not a relationship of fields; kept in the KORYKI extension only");
             return null;
         }
         Map<String, Object> data = new LinkedHashMap<>();

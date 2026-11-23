@@ -18,6 +18,7 @@ import ai.koryki.ossie.model.NonportableExtension;
 import ai.koryki.ossie.model.OssieModel;
 import ai.koryki.ossie.model.Relationship;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -90,6 +91,7 @@ public final class OssieToCatalog {
         for (Relationship r : ossie.relationships()) {
             relationship(r, built, schema, model, notes);
         }
+        restore(ossie, schema, model);
         MeasureCatalog measures = MetricsToMeasures.convert(ossie, built, notes);
         return new CatalogConversion(schema, model, measures, notes);
     }
@@ -157,7 +159,119 @@ public final class OssieToCatalog {
         if (!indexes.isEmpty()) {
             table.setIndexes(indexes);
         }
+        restore(d, table, entity);
         return new Built(table, entity, columnOfField);
+    }
+
+    /** Puts back what {@link CatalogToOssie} kept of the table and its entity. */
+    private static void restore(Dataset d, Table table, Entity entity) {
+        Map<String, Object> stash = KorykiStash.read(d.nonportableExtensions());
+        if (stash.isEmpty()) {
+            return;
+        }
+        Map<String, Object> t = KorykiStash.sub(stash, "table");
+        Table st = KorykiStash.bean(t, Table.class);
+        table.setLabel(st.getLabel());
+        table.setComment(st.getComment());
+        table.setDescription(KorykiStash.restoreDescription(t, d.description()));
+        if (st.getIndexes() != null && !st.getIndexes().isEmpty()) {
+            table.setIndexes(st.getIndexes());
+        }
+        Map<String, Object> e = KorykiStash.sub(stash, "entity");
+        Entity se = KorykiStash.bean(e, Entity.class);
+        entity.setLabel(se.getLabel());
+        entity.setComment(se.getComment());
+        entity.setTable(se.getTable());
+        entity.setDescription(KorykiStash.restoreDescription(e, d.description()));
+
+        Map<String, Column> columns = new LinkedHashMap<>();
+        table.getColumns().forEach(c -> columns.put(key(c.getName()), c));
+        for (Column sc : KorykiStash.beans(KorykiStash.list(stash, "columns"), Column.class)) {
+            Column c = columns.get(key(sc.getName()));
+            if (c == null) {
+                // a column that no field exposes
+                table.addColumn(sc);
+            } else {
+                c.setNullable(sc.getNullable());
+                c.setNamePos(sc.getNamePos());
+                c.setConceptRef(sc.getConceptRef());
+                c.setConcept(sc.getConcept());
+            }
+        }
+        if (t.get("columnOrder") instanceof List<?> order) {
+            List<String> names = order.stream().map(String::valueOf).toList();
+            List<Column> sorted = new ArrayList<>(table.getColumns());
+            sorted.sort(
+                    Comparator.comparingInt(
+                            c -> {
+                                int i = names.indexOf(c.getName());
+                                return i < 0 ? Integer.MAX_VALUE : i;
+                            }));
+            table.setColumns(sorted);
+        }
+        if (stash.get("syntheticFields") instanceof List<?> synthetic) {
+            entity.setAttributes(
+                    entity.getAttributes().stream()
+                            .filter(a -> !synthetic.contains(a.getName()))
+                            .toList());
+        }
+        for (Map<String, Object> sa : KorykiStash.list(stash, "attributes")) {
+            Attribute stashed = KorykiStash.bean(sa, Attribute.class);
+            entity.getAttribute(stashed.getName())
+                    .ifPresent(
+                            a -> {
+                                a.setComment(stashed.getComment());
+                                a.setMembers(stashed.getMembers());
+                                a.setDescription(
+                                        KorykiStash.restoreDescription(sa, a.getDescription()));
+                            });
+        }
+    }
+
+    /** Puts back what {@link CatalogToOssie} kept of the schema and the semantic model. */
+    private static void restore(OssieModel ossie, Schema schema, Model model) {
+        Map<String, Object> stash = KorykiStash.read(ossie.nonportableExtensions());
+        if (stash.isEmpty()) {
+            return;
+        }
+        Map<String, Object> s = KorykiStash.sub(stash, "schema");
+        Schema ss = KorykiStash.bean(s, Schema.class);
+        schema.setLabel(ss.getLabel());
+        schema.setComment(ss.getComment());
+        schema.setConcepts(ss.getConcepts());
+        schema.setDescription(KorykiStash.restoreDescription(s, ossie.description()));
+        if (schema.getSchemaPrefix() == null) {
+            schema.setSchemaPrefix(ss.getSchemaPrefix());
+        }
+        for (Relation r : KorykiStash.beans(KorykiStash.list(stash, "relations"), Relation.class)) {
+            schema.addRelation(r);
+        }
+        if (stash.get("relationOrder") instanceof List<?> order) {
+            List<String> names = order.stream().map(String::valueOf).toList();
+            List<Relation> sorted = new ArrayList<>(schema.getRelations());
+            sorted.sort(
+                    Comparator.comparingInt(
+                            r -> {
+                                int i = names.indexOf(r.getName());
+                                return i < 0 ? Integer.MAX_VALUE : i;
+                            }));
+            schema.setRelations(sorted);
+        }
+        Map<String, Object> m = KorykiStash.sub(stash, "model");
+        if (!m.isEmpty()) {
+            Model sm = KorykiStash.bean(m, Model.class);
+            model.setLabel(sm.getLabel());
+            model.setComment(sm.getComment());
+            model.setNotions(sm.getNotions());
+            model.setDescription(KorykiStash.restoreDescription(m, ossie.description()));
+            if (sm.getName() != null && ossie.name().equals(schema.getName())) {
+                model.setName(sm.getName());
+            }
+        }
+        List<Link> links = KorykiStash.beans(KorykiStash.list(stash, "links"), Link.class);
+        if (!links.isEmpty()) {
+            model.setLinks(links);
+        }
     }
 
     private static void relationship(

@@ -10,6 +10,7 @@ import ai.koryki.ossie.converter.OssieToCatalog.Built;
 import ai.koryki.ossie.expression.OssieExpressions;
 import ai.koryki.ossie.model.DataType;
 import ai.koryki.ossie.model.Dataset;
+import ai.koryki.ossie.model.DialectExpression;
 import ai.koryki.ossie.model.Metric;
 import ai.koryki.ossie.model.OssieModel;
 import java.util.HashSet;
@@ -37,6 +38,9 @@ import java.util.regex.Pattern;
  * the measure's concept; the {@code description} is carried over.
  */
 final class MetricsToMeasures {
+
+    /** The dialect of a measure that Ossie's own expression language cannot say. */
+    static final String KQL = "KQL";
 
     private static final Pattern PLAIN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
@@ -112,6 +116,22 @@ final class MetricsToMeasures {
             Set<String> datasets,
             Built[] target) {
         String sql = m.expression().portable().orElse(null);
+        String kql =
+                m.expression().dialects().stream()
+                        .filter(d -> KQL.equalsIgnoreCase(d.dialect()))
+                        .map(DialectExpression::expression)
+                        .findFirst()
+                        .orElse(null);
+        if (sql == null && kql != null && own != null) {
+            // already KQL: taken as it is, for the table of the dataset
+            String problem = kqlProblem(kql);
+            if (problem != null) {
+                notes.add(where + ": " + problem + "; metric left out");
+            } else {
+                finish(measures, m, where, own, kql, notes);
+            }
+            return;
+        }
         if (sql == null) {
             notes.add(where + ": no OSSIE_SQL_2026 expression; metric left out");
             return;
@@ -146,6 +166,22 @@ final class MetricsToMeasures {
             notes.add(where + ": " + problem + "; metric left out");
             return;
         }
+        for (String column : columnsOf(expression, sql, resolver)) {
+            if (home.table().getColumns().stream()
+                    .noneMatch(c -> c.getName().equalsIgnoreCase(column))) {
+                home.table().addColumn(new Column(column));
+            }
+        }
+        finish(measures, m, where, home, expression, notes);
+    }
+
+    private static void finish(
+            MeasureCatalog measures,
+            Metric m,
+            String where,
+            Built home,
+            String expression,
+            List<String> notes) {
         Table table = home.table();
         if (table.getColumns().stream().anyMatch(c -> c.getName().equalsIgnoreCase(m.name()))
                 || measures.measuresOf(table.getName()).stream()
@@ -157,12 +193,6 @@ final class MetricsToMeasures {
                             + "'; metric left out");
             return;
         }
-        // a source.column that no field exposes is still a column of the table
-        for (String column : columnsOf(expression, sql, resolver)) {
-            if (table.getColumns().stream().noneMatch(c -> c.getName().equalsIgnoreCase(column))) {
-                table.addColumn(new Column(column));
-            }
-        }
         Measure measure = new Measure(m.name(), expression);
         measure.setDescription(m.description());
         if (m.datatype() != null && typeFamily(m.datatype()) != null) {
@@ -170,6 +200,7 @@ final class MetricsToMeasures {
             concept.setTypeFamily(typeFamily(m.datatype()));
             measure.setConcept(concept);
         }
+        restore(m, measure);
         measures.add(table.getName(), measure);
     }
 
@@ -186,6 +217,25 @@ final class MetricsToMeasures {
                     return c;
                 });
         return columns;
+    }
+
+    /** Puts back what {@link MeasuresToMetrics} kept of the measure. */
+    private static void restore(Metric m, Measure measure) {
+        Map<String, Object> stash =
+                KorykiStash.sub(KorykiStash.read(m.nonportableExtensions()), "measure");
+        if (stash.isEmpty()) {
+            return;
+        }
+        Measure stashed = KorykiStash.bean(stash, Measure.class);
+        measure.setLabel(stashed.getLabel());
+        measure.setComment(stashed.getComment());
+        measure.setConceptRef(stashed.getConceptRef());
+        measure.setDescription(KorykiStash.restoreDescription(stash, m.description()));
+        String family = m.datatype() == null ? null : typeFamily(m.datatype());
+        if (stashed.getConcept() != null
+                && (family == null || family.equals(stashed.getConcept().getTypeFamily()))) {
+            measure.setConcept(stashed.getConcept());
+        }
     }
 
     /** Why KQL does not take the text as an expression, or null if it does. */
