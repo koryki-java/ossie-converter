@@ -266,6 +266,52 @@ class ConverterTest {
     }
 
     @Test
+    void aMetricOfAggCallsBecomesADerivedMeasure() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: orders
+                            source: s.o
+                            fields:
+                              - name: amount
+                                expression: {sql: o_amount}
+                              - name: customer_id
+                                expression: {sql: o_customer}
+                            metrics:
+                              - name: revenue
+                                expression: {sql: SUM(amount)}
+                          - name: returns
+                            source: s.r
+                            fields:
+                              - name: amount
+                                expression: {sql: r_amount}
+                            metrics:
+                              - name: returned
+                                expression: {sql: SUM(amount)}
+                        metrics:
+                          - name: net
+                            expression: {sql: AGG(orders.revenue) - AGG(returns.returned)}
+                          - name: per_customer
+                            expression: {sql: AGG(orders.revenue) / COUNT(DISTINCT orders.customer_id)}
+                          - name: of_net
+                            expression: {sql: AGG(orders.net) * 2}
+                        """);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        assertTrue(Measures.find(c.measures(), "o", "net").isPresent(), c.notes().toString());
+        assertEquals(
+                "agg(orders.revenue) - agg(returns.returned)",
+                Measures.find(c.measures(), "o", "net").orElseThrow().getExpression());
+        // a metric that also aggregates a field, and one that reads a metric that is no measure
+        assertTrue(Measures.find(c.measures(), "o", "per_customer").isEmpty());
+        assertTrue(Measures.find(c.measures(), "o", "of_net").isEmpty());
+        assertTrue(c.notes().stream().anyMatch(n -> n.startsWith("of_net")), c.notes().toString());
+        ai.koryki.measure.MeasureCheck.check(c.schema(), c.measures());
+    }
+
+    @Test
     void sourceColumnsFieldRenamesAndRefusals() {
         OssieModel m =
                 OssieIO.read(

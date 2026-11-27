@@ -31,7 +31,10 @@ import java.util.regex.Pattern;
  *   <li>does not take the name of a column of the table, or of another measure of it.
  * </ul>
  *
- * Fields and columns are renamed as needed ({@code SUM(amount)} over a field {@code amount} of
+ * A model-scoped metric of {@code AGG(dataset.metric)} calls only becomes a derived measure of the
+ * first dataset it reads (see {@link #derived}).
+ *
+ * <p>Fields and columns are renamed as needed ({@code SUM(amount)} over a field {@code amount} of
  * column {@code o_amount} becomes {@code SUM(o_amount)}). Anything else, such as a metric across
  * datasets, stays out and is named in the notes. The {@code datatype} becomes the type family of
  * the measure's concept; the {@code description} is carried over.
@@ -58,6 +61,9 @@ final class MetricsToMeasures {
             }
         }
         for (Metric m : ossie.metrics()) {
+            if (derived(measures, m, built, notes)) {
+                continue;
+            }
             Set<String> datasets = new HashSet<>();
             Built[] target = new Built[1];
             add(
@@ -82,6 +88,86 @@ final class MetricsToMeasures {
                     target);
         }
         return measures;
+    }
+
+    /**
+     * A model-scoped metric made of {@code AGG(dataset.metric)} calls only, such as {@code
+     * AGG(orders.revenue) / AGG(returns.returned)}, becomes a derived measure of the table of the
+     * first dataset it reads. The metrics it reads must be measures already: the dataset-scoped
+     * metrics were converted first. A metric that also aggregates fields ({@code
+     * AGG(orders.revenue) / COUNT(DISTINCT customers.id)}), uses a window, or reads a metric that
+     * did not become a measure (or is derived itself) is not one: left to the caller.
+     *
+     * @return true if the metric was handled, as a measure or as a note
+     */
+    private static boolean derived(
+            MeasureCatalog measures, Metric m, Map<String, Built> built, List<String> notes) {
+        String sql = m.expression().portable().orElse(null);
+        if (sql == null) {
+            return false;
+        }
+        OssieExpressions.Shape shape;
+        try {
+            shape = OssieExpressions.shape(sql);
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!shape.agg() || shape.windowed() || shape.aggregate()) {
+            return false;
+        }
+        Built[] home = new Built[1];
+        String[] why = new String[1];
+        String mapped =
+                OssieExpressions.mapReferences(
+                                sql,
+                                parts -> {
+                                    Built b =
+                                            parts.size() == 2
+                                                    ? built.get(
+                                                            parts.get(0).toLowerCase(Locale.ROOT))
+                                                    : null;
+                                    if (b == null) {
+                                        why[0] =
+                                                "reads something that is not a metric of a dataset";
+                                        return null;
+                                    }
+                                    var read =
+                                            Measures.find(
+                                                    measures, b.table().getName(), parts.get(1));
+                                    if (read.isEmpty()) {
+                                        why[0] =
+                                                parts.get(0)
+                                                        + "."
+                                                        + parts.get(1)
+                                                        + " did not become a measure";
+                                        return null;
+                                    }
+                                    if (read.get().getExpression().contains("agg(")) {
+                                        why[0] = parts.get(1) + " is itself a derived measure";
+                                        return null;
+                                    }
+                                    // the references come last first: the last call is the
+                                    // first reference of the text
+                                    home[0] = b;
+                                    return b.entity().getName() + "." + read.get().getName();
+                                })
+                        .orElse(null);
+        if (mapped == null) {
+            notes.add(
+                    m.name()
+                            + ": "
+                            + (why[0] != null ? why[0] : "not an expression")
+                            + "; metric left out");
+            return true;
+        }
+        String expression = OssieExpressions.toKql(mapped);
+        String problem = kqlProblem(expression);
+        if (problem != null) {
+            notes.add(m.name() + ": " + problem + "; metric left out");
+            return true;
+        }
+        finish(measures, m, m.name(), home[0], expression, notes);
+        return true;
     }
 
     /** Names in a dataset-scoped metric: {@code field}, {@code source.column}. */
