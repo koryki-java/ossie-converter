@@ -41,6 +41,9 @@ import java.util.regex.Pattern;
  */
 final class MetricsToMeasures {
 
+    /** A call of {@code agg()}, word-bounded: {@code my_agg(} and {@code magg(} are not one. */
+    private static final Pattern DERIVED = Pattern.compile("(?<![a-z_0-9])agg\\s*\\(");
+
     /** The dialect of a measure that Ossie's own expression language cannot say. */
     static final String KQL = "KQL";
 
@@ -142,7 +145,7 @@ final class MetricsToMeasures {
                                                         + " did not become a measure";
                                         return null;
                                     }
-                                    if (read.get().getExpression().contains("agg(")) {
+                                    if (DERIVED.matcher(read.get().getExpression()).find()) {
                                         why[0] = parts.get(1) + " is itself a derived measure";
                                         return null;
                                     }
