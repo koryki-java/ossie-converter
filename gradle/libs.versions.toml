@@ -4,9 +4,10 @@ jackson = "3.3.0"
 # Jackson 3 keeps annotations at the 2.x group id and package.
 jackson-annotations = "2.23"
 junit = "6.1.3"
-koryki-core = "0.5.0"
+koryki-core = "0.5.1-SNAPSHOT"
 koryki-measures = "0.5.0"
 ojdbc = "23.26.4.0.0"
+snowflake-jdbc = "4.4.1"
 # the dialects are published with core; core 0.5.0 itself is replaced by the same snapshot
 koryki-dialects = "0.5.1-SNAPSHOT"
 koryki-northwind-catalog = "0.5.1"
@@ -28,7 +29,16 @@ jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations
 koryki-core = { module = "ai.koryki.core:koryki-core", version.ref = "koryki-core" }
 koryki-northwind-catalog = { module = "ai.koryki.northwind:koryki-northwind-catalog", version.ref = "koryki-northwind-catalog" }
 koryki-postgresql = { module = "ai.koryki.core:koryki-postgresql", version.ref = "koryki-dialects" }
+snowflake-jdbc = { module = "net.snowflake:snowflake-jdbc", version.ref = "snowflake-jdbc" }
 ojdbc11 = { module = "com.oracle.database.jdbc:ojdbc11", version.ref = "ojdbc" }
+koryki-mariadb = { module = "ai.koryki.core:koryki-mariadb", version.ref = "koryki-dialects" }
+koryki-trino = { module = "ai.koryki.core:koryki-trino", version.ref = "koryki-dialects" }
+koryki-mssql = { module = "ai.koryki.core:koryki-mssql", version.ref = "koryki-dialects" }
+koryki-sqlite = { module = "ai.koryki.core:koryki-sqlite", version.ref = "koryki-dialects" }
+koryki-duckdb = { module = "ai.koryki.core:koryki-duckdb", version.ref = "koryki-dialects" }
+koryki-northwind-duckdb = { module = "ai.koryki.northwind:koryki-northwind-duckdb", version.ref = "koryki-northwind-catalog" }
+koryki-northwind-sqlite = { module = "ai.koryki.northwind:koryki-northwind-sqlite", version.ref = "koryki-northwind-catalog" }
+koryki-snowflake = { module = "ai.koryki.core:koryki-snowflake", version.ref = "koryki-dialects" }
 koryki-oracle = { module = "ai.koryki.core:koryki-oracle", version.ref = "koryki-dialects" }
 koryki-measures = { module = "ai.koryki.measures:koryki-measures", version.ref = "koryki-measures" }
 

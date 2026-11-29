@@ -131,8 +131,9 @@ or attribute's name is the KQL name, its `table` or `column` the spelling the da
 
 The Northwind corpus (`koryki-java/northwind`, `fixture/.../ossie/northwind.ossie.yaml`) holds the
 Ossie model of Northwind in Layer 1: 15 datasets, 19 relationships, metrics. `NorthwindDialectsTest`
-converts it and asks the catalog every entity, every link and every measure, on DuckDB, PostgreSQL
-and Oracle: the SQL is rendered for each; the databases (`<dialect>.northwind.url|user|password` in
+converts it and asks the catalog every entity, every link and every measure, on DuckDB, SQLite, PostgreSQL,
+Oracle, MariaDB, Trino, SQL Server and Snowflake: the SQL is rendered for each; the databases (`<dialect>.northwind.url|user|password` in
 gradle.properties, the ones core's dialect tests use) are asked, and must give the same rows and the
-same measure values. A database that is not configured or not reachable is skipped. A dialect is one
-line in the test, so the others follow.
+same measure values. A database that is not configured or not reachable is skipped. DuckDB and SQLite run on a copy of the database in the northwind jars. Each is opened as core's dialect tests open it, with the module's own
+database class (session pinned to UTC); Snowflake signs in with `snowflake.privatekey`. A dialect is one
+line in the test.

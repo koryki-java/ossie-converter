@@ -33,8 +33,18 @@ dependencies {
     // The dialects the converted catalogs are run on, against the Northwind databases.
     testImplementation libs.koryki.postgresql
     testImplementation libs.koryki.oracle
-    // koryki-oracle leaves its driver to the consumer
-    testRuntimeOnly libs.ojdbc11
+    testImplementation libs.koryki.mariadb
+    testImplementation libs.koryki.trino
+    testImplementation libs.koryki.mssql
+    testImplementation libs.koryki.snowflake
+    testImplementation libs.koryki.sqlite
+    testImplementation libs.koryki.duckdb
+    // the two file databases: DuckDB and SQLite hold Northwind in a resource
+    testImplementation libs.koryki.northwind.duckdb
+    testImplementation libs.koryki.northwind.sqlite
+    // koryki-oracle and koryki-snowflake leave their drivers to the consumer
+    testImplementation libs.ojdbc11
+    testImplementation libs.snowflake.jdbc
 
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
@@ -61,6 +71,8 @@ def fixtureRoot = System.getProperty('test.root')
 tasks.named('test') {
     useJUnitPlatform()
     testLogging { exceptionFormat 'full' }
+    // the Snowflake driver reads its results through Arrow, which needs this on Java 17 and later
+    jvmArgs '--add-opens=java.base/java.nio=ALL-UNNAMED'
     if (fixtureRoot != null) {
         systemProperty 'test.root', fixtureRoot
         systemProperty 'test.corpus', corpus
@@ -69,7 +81,12 @@ tasks.named('test') {
                 .withPathSensitivity(PathSensitivity.RELATIVE)
                 .optional()
     }
-    ['postgresql', 'oracle'].each { dialect ->
+    // Snowflake signs in with a key pair: the path of the private key, not a password
+    def privateKey = providers.gradleProperty('snowflake.privatekey').orNull
+    if (privateKey != null) {
+        systemProperty 'snowflake.privatekey', privateKey
+    }
+    ['postgresql', 'oracle', 'mariadb', 'trino', 'mssql', 'snowflake'].each { dialect ->
         ['url', 'user', 'password'].each { key ->
             def value = providers.gradleProperty("${dialect}.northwind.${key}").orNull
             if (value != null) {

@@ -3,14 +3,29 @@ package ai.koryki.ossie.converter;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import ai.koryki.iql.DuckdbBaseDialect;
+import ai.koryki.duckdb.DuckdbDatabase;
+import ai.koryki.duckdb.DuckdbDialect;
 import ai.koryki.iql.LinkResolver;
 import ai.koryki.iql.SqlDialect;
 import ai.koryki.iql.SqlQueryRenderer;
+import ai.koryki.jdbc.JdbcDatabase;
+import ai.koryki.jdbc.ResultProcessor;
 import ai.koryki.kql.KQLTranspiler;
+import ai.koryki.mariadb.MariadbDatabase;
+import ai.koryki.mariadb.iql.MariadbDialect;
+import ai.koryki.mssql.MssqlDatabase;
+import ai.koryki.mssql.iql.MssqlDialect;
+import ai.koryki.oracle.OracleDatabase;
 import ai.koryki.oracle.iql.OracleDialect;
 import ai.koryki.ossie.OssieIO;
+import ai.koryki.postgresql.PostgresqlDatabase;
 import ai.koryki.postgresql.iql.PostgreSqlDialect;
+import ai.koryki.snowflake.SnowflakeDatabase;
+import ai.koryki.snowflake.iql.SnowflakeDialect;
+import ai.koryki.sqlite.SqliteDatabase;
+import ai.koryki.sqlite.iql.SqliteDialect;
+import ai.koryki.trino.TrinoDatabase;
+import ai.koryki.trino.iql.TrinoDialect;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;
@@ -19,6 +34,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -27,6 +43,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,13 +58,124 @@ import org.junit.jupiter.api.Test;
  */
 class NorthwindDialectsTest {
 
-    private record Dialect(String name, SqlDialect dialect) {}
+    private static final ZoneId UTC = ZoneId.of("UTC");
+
+    /**
+     * A dialect, and how to reach its Northwind database as core's dialect modules do: the module's
+     * own database class around a connection, with the session pinned to UTC. Null if the database
+     * is not there.
+     */
+    private record Dialect(String name, SqlDialect dialect, Callable<JdbcDatabase<?>> open) {}
 
     private static final List<Dialect> DIALECTS =
             List.of(
-                    new Dialect("duckdb", DuckdbBaseDialect.INSTANCE),
-                    new Dialect("postgresql", PostgreSqlDialect.INSTANCE),
-                    new Dialect("oracle", OracleDialect.INSTANCE));
+                    new Dialect(
+                            "duckdb",
+                            DuckdbDialect.INSTANCE,
+                            () ->
+                                    new DuckdbDatabase<ResultProcessor<?>>(
+                                            "northwind",
+                                            DuckdbDatabase.fromResource(
+                                                    "/ai/koryki/duckdb/databases/northwind/northwind.duckdb",
+                                                    copy("duckdb")),
+                                            UTC)),
+                    new Dialect(
+                            "sqlite",
+                            SqliteDialect.INSTANCE,
+                            () ->
+                                    new SqliteDatabase<ResultProcessor<?>>(
+                                            "northwind",
+                                            SqliteDatabase.fromResource(
+                                                    "/ai/koryki/sqlite/databases/northwind/northwind.sqlite",
+                                                    copy("sqlite"),
+                                                    true),
+                                            UTC)),
+                    new Dialect(
+                            "postgresql",
+                            PostgreSqlDialect.INSTANCE,
+                            () ->
+                                    server(
+                                            "postgresql",
+                                            c ->
+                                                    new PostgresqlDatabase<ResultProcessor<?>>(
+                                                            "northwind", c, UTC))),
+                    new Dialect(
+                            "oracle",
+                            OracleDialect.INSTANCE,
+                            () ->
+                                    server(
+                                            "oracle",
+                                            c ->
+                                                    new OracleDatabase<ResultProcessor<?>>(
+                                                            "northwind", c, UTC))),
+                    new Dialect(
+                            "mariadb",
+                            MariadbDialect.INSTANCE,
+                            () ->
+                                    server(
+                                            "mariadb",
+                                            c ->
+                                                    new MariadbDatabase<ResultProcessor<?>>(
+                                                            "northwind", c, UTC))),
+                    new Dialect(
+                            "trino",
+                            TrinoDialect.INSTANCE,
+                            () ->
+                                    server(
+                                            "trino",
+                                            c ->
+                                                    new TrinoDatabase<ResultProcessor<?>>(
+                                                            "northwind", c, UTC))),
+                    new Dialect(
+                            "mssql",
+                            MssqlDialect.INSTANCE,
+                            () ->
+                                    server(
+                                            "mssql",
+                                            c ->
+                                                    new MssqlDatabase<ResultProcessor<?>>(
+                                                            "northwind", c, UTC))),
+                    new Dialect("snowflake", SnowflakeDialect.INSTANCE, () -> snowflake()));
+
+    /**
+     * The file of this process, as core's tests name it: the original in the jar stays as it is.
+     */
+    private static Path copy(String extension) {
+        Path file =
+                Path.of(
+                        System.getProperty("java.io.tmpdir"),
+                        "koryki-ossie-" + ProcessHandle.current().pid() + "." + extension);
+        file.toFile().deleteOnExit();
+        return file;
+    }
+
+    /** Snowflake signs in with the key pair of {@code snowflake.privatekey}. */
+    private static JdbcDatabase<?> snowflake() throws Exception {
+        String url = System.getProperty("snowflake.northwind.url");
+        if (url == null) {
+            return null;
+        }
+        return new SnowflakeDatabase<ResultProcessor<?>>(
+                "northwind",
+                SnowflakeDatabase.connection(System.getProperty("snowflake.northwind.user"), url),
+                UTC);
+    }
+
+    /**
+     * The database of the dialect's module tests ({@code <dialect>.northwind.url|user|password});
+     * null without them.
+     */
+    private static JdbcDatabase<?> server(
+            String name, Function<Connection, JdbcDatabase<?>> database) throws Exception {
+        String url = System.getProperty(name + ".northwind.url");
+        if (url == null) {
+            return null;
+        }
+        Properties props = new Properties();
+        props.setProperty("user", System.getProperty(name + ".northwind.user", ""));
+        props.setProperty("password", System.getProperty(name + ".northwind.password", ""));
+        return database.apply(DriverManager.getConnection(url, props));
+    }
 
     private static CatalogConversion northwind() throws Exception {
         String root = System.getProperty("test.root");
@@ -96,21 +225,30 @@ class NorthwindDialectsTest {
         Map<String, Map<String, String>> results = new LinkedHashMap<>();
         List<String> failures = new ArrayList<>();
         for (Dialect d : DIALECTS) {
-            Connection connection = connect(d.name());
-            if (connection == null) {
+            JdbcDatabase<?> database = open(d);
+            if (database == null) {
                 continue;
             }
-            try (connection) {
+            try {
                 Map<String, String> rows = new LinkedHashMap<>();
                 for (ConvertedQueries.Query q : queries) {
-                    try (Statement st = connection.createStatement()) {
+                    try (Statement st = database.getConnection().createStatement()) {
                         rows.put(q.name(), run(st, sql(d.dialect(), resolver, q.kql())));
                     } catch (Exception e) {
                         failures.add(d.name() + " " + q.name() + ": " + firstLine(e));
                         rows.put(q.name(), "failed");
+                        // as core's tests do: roll back, or start the connection again
+                        try {
+                            database.getConnection().rollback();
+                        } catch (SQLException rollback) {
+                            database.close();
+                            database = open(d);
+                        }
                     }
                 }
                 results.put(d.name(), rows);
+            } finally {
+                database.close();
             }
         }
         assumeTrue(!results.isEmpty(), "no database is configured or reachable");
@@ -132,25 +270,18 @@ class NorthwindDialectsTest {
         assertEquals(List.of(), differences);
     }
 
-    private static Connection connect(String name) {
-        String url = System.getProperty(name + ".northwind.url");
-        if (url == null) {
-            return null;
-        }
-        Properties props = new Properties();
-        props.setProperty("user", System.getProperty(name + ".northwind.user", ""));
-        props.setProperty("password", System.getProperty(name + ".northwind.password", ""));
+    private static JdbcDatabase<?> open(Dialect d) {
         try {
-            return DriverManager.getConnection(url, props);
+            return d.open().call();
         } catch (Exception e) {
-            System.out.println(name + " is not reachable: " + firstLine(e));
+            System.out.println(d.name() + " is not reachable: " + firstLine(e));
             return null;
         }
     }
 
     /**
      * What to compare: the row count, and for the single row of a measure its values, numbers to
-     * four decimals (the dialects keep different scales).
+     * cents (the dialects keep different scales, and a float column is off in the last places).
      */
     private static String run(Statement st, String sql) throws Exception {
         try (ResultSet rs = st.executeQuery(sql)) {
@@ -165,7 +296,7 @@ class NorthwindDialectsTest {
                         first.add(
                                 value instanceof Number n
                                         ? new BigDecimal(n.toString())
-                                                .setScale(4, RoundingMode.HALF_UP)
+                                                .setScale(2, RoundingMode.HALF_UP)
                                                 .toPlainString()
                                         : String.valueOf(value));
                     }
