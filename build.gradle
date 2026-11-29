@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.antlr)
     alias(libs.plugins.spotless)
     id 'java-library'
+    id 'maven-publish'
 }
 
 description = 'Converts Apache Ossie semantic models (Layer 1: datasets, fields, relationships) ' +
@@ -11,7 +12,11 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
+    withSourcesJar()
+    withJavadocJar()
 }
+
+base.archivesName = 'koryki-ossie-converter'
 
 dependencies {
     antlr libs.antlr4
@@ -100,5 +105,41 @@ spotless {
     java {
         target 'src/**/*.java'
         googleJavaFormat(libs.versions.google.java.format.get()).aosp()
+    }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('Xdoclint:-missing', '-quiet')
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            artifactId = 'koryki-ossie-converter'
+            pom {
+                name = 'koryki-ossie-converter'
+                description = project.description
+                url = 'https://github.com/koryki-java/ossie-converter'
+                licenses {
+                    license {
+                        name = 'The Apache License, Version 2.0'
+                        url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'j0hannesz'
+                        name = 'Johannes Zemlin'
+                        email = 'johannes.zemlin@mailbox.org'
+                    }
+                }
+                scm {
+                    connection = 'scm:git:https://github.com/koryki-java/ossie-converter.git'
+                    developerConnection = 'scm:git:git@github.com:koryki-java/ossie-converter.git'
+                    url = 'https://github.com/koryki-java/ossie-converter'
+                }
+            }
+        }
     }
 }
