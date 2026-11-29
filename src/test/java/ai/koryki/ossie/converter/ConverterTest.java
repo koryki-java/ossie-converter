@@ -266,6 +266,56 @@ class ConverterTest {
     }
 
     @Test
+    void metricsInOssiesNamesBecomeMeasuresInKorykisNames() {
+        OssieModel m =
+                OssieIO.read(
+                        """
+                        version: 0.3.0.dev0
+                        name: m
+                        datasets:
+                          - name: orders
+                            source: s.o
+                            fields:
+                              - name: amount
+                                expression: {sql: o_amount}
+                              - name: customer_id
+                                expression: {sql: o_customer}
+                              - name: status
+                                expression: {sql: o_status}
+                            metrics:
+                              - name: spread
+                                expression: {sql: STDDEV(amount)}
+                              - name: buyers
+                                expression: {sql: COUNT(DISTINCT customer_id)}
+                              - name: done
+                                expression: {sql: "SUM(amount) FILTER (WHERE status = 'done')"}
+                              - name: filled
+                                expression: {sql: COUNT(*) FILTER (WHERE status = 'done')}
+                              - name: typical
+                                expression: {sql: PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount)}
+                              - name: bucketed
+                                expression: {sql: "SUM(CASE WHEN status = 'done' THEN amount ELSE 0 END)"}
+                              - name: unsure
+                                expression: {sql: ANY_VALUE(amount)}
+                        """);
+        CatalogConversion c = OssieToCatalog.convert(m);
+        java.util.function.Function<String, String> kql =
+                name -> Measures.find(c.measures(), "o", name).orElseThrow().getExpression();
+        assertEquals("stddev_samp(o_amount)", kql.apply("spread"));
+        assertEquals("count_distinct(o_customer)", kql.apply("buyers"));
+        assertEquals("sum(case(o_status = 'done', o_amount))", kql.apply("done"));
+        assertEquals("count(case(o_status = 'done', 1))", kql.apply("filled"));
+        assertEquals("quantile_cont(0.5, o_amount)", kql.apply("typical"));
+        assertEquals("sum(case(o_status = 'done', o_amount, 0))", kql.apply("bucketed"));
+        // koryki has no ANY_VALUE: left out, and the note says why
+        assertTrue(Measures.find(c.measures(), "o", "unsure").isEmpty());
+        assertTrue(
+                c.notes().stream()
+                        .anyMatch(n -> n.startsWith("orders.unsure") && n.contains("ANY_VALUE")),
+                c.notes().toString());
+    }
+
+    @Test
     void aMetricOfAggCallsBecomesADerivedMeasure() {
         OssieModel m =
                 OssieIO.read(

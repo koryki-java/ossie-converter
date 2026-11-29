@@ -37,6 +37,42 @@ across datasets, a window metric or a name that is already a column of the table
 In the other direction every measure becomes a dataset-scoped metric: columns are renamed to the fields
 that expose them, a column no field exposes is written `source.column`.
 
+### Expressions: Ossie's functions in KQL
+
+`koryki-core` has no aliases, so a function that Ossie names differently is translated here
+(`OssieToKql`, used for every metric that becomes a measure). What KQL cannot say is not guessed: the
+metric stays out and `notes()` says why.
+
+| Ossie | KQL |
+| :--- | :--- |
+| `STDDEV`, `VARIANCE` | `stddev_samp`, `var_samp` |
+| `COUNT(DISTINCT x)`, `COUNT(*)` | `count_distinct(x)`, `count()` |
+| `PERCENTILE_CONT(p) WITHIN GROUP (ORDER BY x)`, `PERCENTILE_DISC` | `quantile_cont(p, x)`, `quantile_disc(p, x)` |
+| `SUM(x) FILTER (WHERE p)`, `COUNT(*) FILTER (WHERE p)` | `sum(case(p, x))`, `count(case(p, 1))` |
+| `CASE WHEN … END`, simple `CASE x WHEN …`, `IF`, `IFF` | `case(…)` |
+| `IFNULL`, `NVL`, `NVL2`, `ZEROIFNULL`, `NULLIFZERO` | `coalesce`, `case(NOT a ISNULL, …)`, `coalesce(x, 0)`, `nullif(x, 0)` |
+| `LENGTH`, `STARTSWITH`, `ENDSWITH`, `CEILING`, `TRUNCATE`, `REGEXP_EXTRACT`, `CHARINDEX`, `POSITION(a IN b)` | `char_length`, `starts_with`, `ends_with`, `ceil`, `trunc`, `regexp_substr`, `position(a, b)` |
+| `a \|\| b`, `a % b` | `concat(a, b)`, `mod(a, b)` |
+| `ILIKE`, `NOT LIKE`, `NOT IN`, `NOT BETWEEN` | `lower(a) LIKE lower(b)`, `NOT a LIKE b`, `NOT a IN (…)`, `NOT a BETWEEN …` |
+| `IS NULL`, `IS [NOT] DISTINCT FROM` | `a ISNULL`, `a DISTINCT b` (`NOT` in front for the negation) |
+| `CURRENT_DATE`, `CURRENT_TIMESTAMP` | `today()`, `now()` |
+| `EXTRACT(part FROM x)`, `DATE_PART('part', x)` | `year(x)`, `month(x)` … |
+| `DATEADD(day\|week\|month\|quarter\|year, n, x)` | `day_add`, `day_add(x, n * 7)`, `month_add`, `month_add(x, n * 3)`, `year_add` |
+| `DATEDIFF(day\|month\|year, a, b)` | `days_between`, `months_between`, `years_between` |
+| `CAST(x AS INT\|BIGINT\|DOUBLE\|VARCHAR\|DATE\|…)`, `DATE '…'` | `to_integer(x)`, `to_bigint`, `to_double`, `to_text`, `to_date`, … |
+| `OVER (PARTITION BY … ORDER BY … ROWS …)` | `OVER (PARTITION … ORDER … ROWS BETWEEN …)` |
+
+Not expressible, with the reason in the note: the literals `TRUE`/`FALSE`, `CURRENT_TIME`, `TRY_CAST`,
+`DISTINCT` on anything but `COUNT`, `DATEADD`/`DATEDIFF` of hours, minutes and seconds, `TO_DATE` and
+`TO_TIMESTAMP` with a format (the tokens differ), a descending percentile, `RANGE` frames, `NULLS
+FIRST/LAST`, mixed `ASC`/`DESC` in one window, and every function koryki does not have (`ANY_VALUE`
+...). The names are held against the function catalog of `koryki-core`, so a mapping to a function that
+does not exist fails its test.
+
+Tested with `expression_cases.txt` (one Ossie expression and its KQL per line, each also parsed by
+the KQL parser) and `l1_functions.txt`, the functions of the L1 specification: every one must occur in
+the cases.
+
 ### Round trip
 
 **catalog → Ossie → catalog is lossless**, tested with the Northwind schema, model and measures through

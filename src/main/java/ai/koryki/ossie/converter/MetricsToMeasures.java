@@ -7,6 +7,7 @@ import ai.koryki.measure.Measures;
 import ai.koryki.measure.catalog.Measure;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.converter.OssieToCatalog.Built;
+import ai.koryki.ossie.expression.NotExpressibleException;
 import ai.koryki.ossie.expression.OssieExpressions;
 import ai.koryki.ossie.model.Dataset;
 import ai.koryki.ossie.model.DialectExpression;
@@ -163,7 +164,13 @@ final class MetricsToMeasures {
                             + "; metric left out");
             return true;
         }
-        String expression = OssieExpressions.toKql(mapped);
+        String expression;
+        try {
+            expression = OssieExpressions.toKql(mapped);
+        } catch (RuntimeException e) {
+            notes.add(m.name() + ": " + reason(e) + "; metric left out");
+            return true;
+        }
         String problem = kqlProblem(expression);
         if (problem != null) {
             notes.add(m.name() + ": " + problem + "; metric left out");
@@ -237,10 +244,16 @@ final class MetricsToMeasures {
                             + " is not a measure; metric left out");
             return;
         }
-        String expression =
-                OssieExpressions.mapReferences(sql, resolver)
-                        .map(OssieExpressions::toKql)
-                        .orElse(null);
+        String mappedSql = OssieExpressions.mapReferences(sql, resolver).orElse(null);
+        String expression = null;
+        if (mappedSql != null) {
+            try {
+                expression = OssieExpressions.toKql(mappedSql);
+            } catch (RuntimeException e) {
+                notes.add(where + ": " + reason(e) + "; metric left out");
+                return;
+            }
+        }
         Built home = own != null ? own : target[0];
         if (expression == null || (datasets != null && datasets.size() != 1)) {
             notes.add(
@@ -320,6 +333,12 @@ final class MetricsToMeasures {
                         || m.datatype() == TypeMapping.dataType(stashed.getConcept()))) {
             measure.setConcept(stashed.getConcept());
         }
+    }
+
+    private static String reason(RuntimeException e) {
+        return e instanceof NotExpressibleException n
+                ? String.join("; ", n.problems()) + " (not expressible in KQL)"
+                : "not an expression of KQL";
     }
 
     /** Why KQL does not take the text as an expression, or null if it does. */

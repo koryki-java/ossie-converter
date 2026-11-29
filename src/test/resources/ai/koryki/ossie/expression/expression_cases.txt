@@ -1,0 +1,196 @@
+# Ossie expression ==> the KQL it becomes, or ==> ! and a part of the reason KQL cannot say it.
+# Blank lines and lines starting with # are skipped. Every line is checked against the KQL parser
+# and the function catalog of koryki-core by ExpressionCasesTest.
+
+# --- aggregation
+SUM(amount) ==> sum(amount)
+COUNT(amount) ==> count(amount)
+COUNT(*) ==> count()
+COUNT(DISTINCT customer_id) ==> count_distinct(customer_id)
+AVG(amount) ==> avg(amount)
+MIN(amount) ==> min(amount)
+MAX(amount) ==> max(amount)
+SUM(DISTINCT amount) ==> !SUM(DISTINCT
+STDDEV(amount) ==> stddev_samp(amount)
+STDDEV_SAMP(amount) ==> stddev_samp(amount)
+STDDEV_POP(amount) ==> stddev_pop(amount)
+VARIANCE(amount) ==> var_samp(amount)
+VAR_SAMP(amount) ==> var_samp(amount)
+VAR_POP(amount) ==> var_pop(amount)
+MEDIAN(amount) ==> median(amount)
+PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY amount) ==> quantile_cont(0.9, amount)
+PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY amount) ==> quantile_disc(0.5, amount)
+PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY amount DESC) ==> !descending
+APPROX_COUNT_DISTINCT(customer_id) ==> approx_count_distinct(customer_id)
+APPROX_PERCENTILE(amount, 0.95) ==> approx_percentile(amount, 0.95)
+SUM(amount) FILTER (WHERE status = 'done') ==> sum(case(status = 'done', amount))
+COUNT(*) FILTER (WHERE status = 'done') ==> count(case(status = 'done', 1))
+COUNT(DISTINCT customer_id) FILTER (WHERE status = 'done') ==> count_distinct(case(status = 'done', customer_id))
+SUM(CASE WHEN status = 'done' THEN amount END) ==> sum(case(status = 'done', amount))
+AGG(orders.revenue) / AGG(returns.returned) ==> agg(orders.revenue) / agg(returns.returned)
+ANY_VALUE(amount) ==> !ANY_VALUE
+
+# --- date and time
+CURRENT_DATE ==> today()
+CURRENT_DATE() ==> today()
+CURRENT_TIMESTAMP ==> now()
+CURRENT_TIMESTAMP() ==> now()
+CURRENT_TIME ==> !CURRENT_TIME
+YEAR(order_date) ==> year(order_date)
+QUARTER(order_date) ==> quarter(order_date)
+MONTH(order_date) ==> month(order_date)
+DAY(order_date) ==> day(order_date)
+DAYOFYEAR(order_date) ==> dayofyear(order_date)
+HOUR(created_at) ==> hour(created_at)
+MINUTE(created_at) ==> minute(created_at)
+SECOND(created_at) ==> second(created_at)
+EXTRACT(YEAR FROM order_date) ==> year(order_date)
+EXTRACT(MONTH FROM order_date) ==> month(order_date)
+EXTRACT(MILLISECOND FROM created_at) ==> !MILLISECOND
+DATE_PART('year', order_date) ==> year(order_date)
+DATE_PART('day', order_date) ==> day(order_date)
+DATE_TRUNC('month', order_date) ==> date_trunc('month', order_date)
+DATEADD(day, 7, order_date) ==> day_add(order_date, 7)
+DATEADD(month, -1, order_date) ==> month_add(order_date, -1)
+DATEADD(year, 1, order_date) ==> year_add(order_date, 1)
+DATEADD(quarter, 1, order_date) ==> month_add(order_date, (1) * 3)
+DATEADD(week, 2, order_date) ==> day_add(order_date, (2) * 7)
+DATEADD(hour, 2, created_at) ==> !DATEADD of HOUR
+DATEDIFF(day, start_date, end_date) ==> days_between(start_date, end_date)
+DATEDIFF(month, start_date, end_date) ==> months_between(start_date, end_date)
+DATEDIFF(year, start_date, end_date) ==> years_between(start_date, end_date)
+DATEDIFF(hour, start_date, end_date) ==> !DATEDIFF of HOUR
+DATE '2024-01-15' ==> to_date('2024-01-15')
+TIMESTAMP_NTZ '2024-01-15 10:30:00' ==> to_timestamp('2024-01-15 10:30:00')
+TIME '10:30:00' ==> to_time('10:30:00')
+CAST('2024-01-15' AS DATE) ==> to_date('2024-01-15')
+CAST('2024-01-15 10:30:00' AS TIMESTAMP_NTZ) ==> to_timestamp('2024-01-15 10:30:00')
+CAST('10:30:00' AS TIME) ==> to_time('10:30:00')
+TO_DATE('2024-01-15') ==> to_date('2024-01-15')
+TO_TIMESTAMP('2024-01-15 10:30:00') ==> to_timestamp('2024-01-15 10:30:00')
+TO_DATE('15.01.2024', 'DD.MM.YYYY') ==> !format
+TO_CHAR(order_date, 'YYYY-MM') ==> to_char(order_date, 'YYYY-MM')
+
+# --- strings
+CONCAT(first_name, last_name) ==> concat(first_name, last_name)
+first_name || ' ' || last_name ==> concat(concat(first_name, ' '), last_name)
+LENGTH(name) ==> char_length(name)
+LOWER(name) ==> lower(name)
+UPPER(name) ==> upper(name)
+TRIM(name) ==> trim(name)
+LTRIM(name) ==> ltrim(name)
+RTRIM(name) ==> rtrim(name)
+LEFT(name, 3) ==> left(name, 3)
+RIGHT(name, 3) ==> right(name, 3)
+SUBSTRING(name, 2, 3) ==> substring(name, 2, 3)
+REPLACE(name, 'a', 'b') ==> replace(name, 'a', 'b')
+SPLIT_PART(name, ',', 2) ==> split_part(name, ',', 2)
+POSITION('a' IN name) ==> position('a', name)
+CHARINDEX('a', name) ==> position('a', name)
+CONTAINS(name, 'a') ==> contains(name, 'a')
+STARTSWITH(name, 'a') ==> starts_with(name, 'a')
+ENDSWITH(name, 'a') ==> ends_with(name, 'a')
+name LIKE 'a%' ==> name LIKE 'a%'
+name NOT LIKE 'a%' ==> NOT name LIKE 'a%'
+name ILIKE 'a%' ==> lower(name) LIKE lower('a%')
+name NOT ILIKE 'a%' ==> NOT lower(name) LIKE lower('a%')
+REGEXP_LIKE(name, '^a') ==> regexp_like(name, '^a')
+REGEXP_EXTRACT(name, '[0-9]+') ==> regexp_substr(name, '[0-9]+')
+REGEXP_REPLACE(name, '[0-9]', '#') ==> regexp_replace(name, '[0-9]', '#')
+REGEXP_COUNT(name, 'a') ==> regexp_count(name, 'a')
+
+# --- math
+ABS(x) ==> abs(x)
+ROUND(x, 2) ==> round(x, 2)
+FLOOR(x) ==> floor(x)
+CEIL(x) ==> ceil(x)
+CEILING(x) ==> ceil(x)
+TRUNC(x, 2) ==> trunc(x, 2)
+TRUNCATE(x, 2) ==> trunc(x, 2)
+MOD(x, 3) ==> mod(x, 3)
+x % 3 ==> mod(x, 3)
+SIGN(x) ==> sign(x)
+POWER(x, 2) ==> power(x, 2)
+SQRT(x) ==> sqrt(x)
+EXP(x) ==> exp(x)
+LN(x) ==> ln(x)
+LOG(2, x) ==> log(2, x)
+LOG10(x) ==> log10(x)
+SIN(x) ==> sin(x)
+COS(x) ==> cos(x)
+TAN(x) ==> tan(x)
+ASIN(x) ==> asin(x)
+ACOS(x) ==> acos(x)
+ATAN(x) ==> atan(x)
+ATAN2(y, x) ==> atan2(y, x)
+RADIANS(x) ==> radians(x)
+DEGREES(x) ==> degrees(x)
+PI() ==> pi()
+GREATEST(a, b, c) ==> greatest(a, b, c)
+LEAST(a, b, c) ==> least(a, b, c)
+a + b * c ==> a + b * c
+-a ==> -a
++a ==> a
+
+# --- conditional
+CASE WHEN a > 1 THEN 'x' WHEN a > 0 THEN 'y' ELSE 'z' END ==> case(a > 1, 'x', a > 0, 'y', 'z')
+CASE WHEN a > 1 THEN 'x' END ==> case(a > 1, 'x')
+CASE a WHEN 1 THEN 'x' WHEN 2 THEN 'y' END ==> case(a = 1, 'x', a = 2, 'y')
+IF(a > 1, 'x', 'y') ==> case(a > 1, 'x', 'y')
+IFF(a > 1, 'x', 'y') ==> case(a > 1, 'x', 'y')
+NULLIF(a, 0) ==> nullif(a, 0)
+COALESCE(a, b, 0) ==> coalesce(a, b, 0)
+IFNULL(a, 0) ==> coalesce(a, 0)
+NVL(a, 0) ==> coalesce(a, 0)
+NVL2(t.a, 'set', 'blank') ==> case(NOT t.a ISNULL, 'set', 'blank')
+ZEROIFNULL(a) ==> coalesce(a, 0)
+NULLIFZERO(a) ==> nullif(a, 0)
+TRUE ==> !TRUE
+TRY_CAST(a AS INT) ==> !TRY_CAST
+
+# --- predicates and operators
+a <> b ==> a <> b
+a != b ==> a <> b
+a = 1 AND b = 2 OR NOT c = 3 ==> a = 1 AND b = 2 OR NOT c = 3
+a BETWEEN 1 AND 5 ==> a BETWEEN 1 AND 5
+a NOT BETWEEN 1 AND 5 ==> NOT a BETWEEN 1 AND 5
+a IN (1, 2, 3) ==> a IN (1, 2, 3)
+a NOT IN (1, 2, 3) ==> NOT a IN (1, 2, 3)
+t.a IS NULL ==> t.a ISNULL
+t.a IS NOT NULL ==> NOT t.a ISNULL
+t.a IS DISTINCT FROM t.b ==> t.a DISTINCT t.b
+t.a IS NOT DISTINCT FROM t.b ==> NOT t.a DISTINCT t.b
+
+# --- conversion
+CAST(a AS INT) ==> to_integer(a)
+CAST(a AS BIGINT) ==> to_bigint(a)
+CAST(a AS SMALLINT) ==> to_smallint(a)
+CAST(a AS DOUBLE) ==> to_double(a)
+CAST(a AS FLOAT) ==> to_float(a)
+CAST(a AS VARCHAR) ==> to_text(a)
+CAST(a AS BOOLEAN) ==> to_boolean(a)
+CAST(a AS DECIMAL(10, 2)) ==> to_decimal(a, 10, 2)
+CAST(a AS DECIMAL) ==> !precision
+CAST(a AS BLOB) ==> !no such type
+
+# --- window
+ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) ==> row_number() OVER (PARTITION a ORDER b)
+RANK() OVER (ORDER BY b DESC) ==> rank() OVER (ORDER b DESC)
+DENSE_RANK() OVER (ORDER BY b) ==> dense_rank() OVER (ORDER b)
+PERCENT_RANK() OVER (ORDER BY b) ==> percent_rank() OVER (ORDER b)
+CUME_DIST() OVER (ORDER BY b) ==> cume_dist() OVER (ORDER b)
+NTILE(4) OVER (ORDER BY b) ==> ntile(4) OVER (ORDER b)
+LAG(a, 1, 0) OVER (ORDER BY b) ==> lag(a, 1, 0) OVER (ORDER b)
+LEAD(a) OVER (PARTITION BY c ORDER BY b) ==> lead(a) OVER (PARTITION c ORDER b)
+FIRST_VALUE(a) OVER (ORDER BY b) ==> first_value(a) OVER (ORDER b)
+LAST_VALUE(a) OVER (ORDER BY b) ==> last_value(a) OVER (ORDER b)
+NTH_VALUE(a, 2) OVER (ORDER BY b) ==> nth_value(a, 2) OVER (ORDER b)
+SUM(a) OVER (PARTITION BY c, d ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) ==> sum(a) OVER (PARTITION c, d ORDER b ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+AVG(a) OVER (ORDER BY b ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) ==> avg(a) OVER (ORDER b ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
+SUM(a) OVER (ORDER BY b ROWS 2 PRECEDING) ==> sum(a) OVER (ORDER b ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+SUM(a) OVER (ORDER BY b RANGE UNBOUNDED PRECEDING) ==> !RANGE
+RANK() OVER (ORDER BY b NULLS FIRST) ==> !NULLS
+RANK() OVER (ORDER BY b, c DESC) ==> !one direction
+
+# --- not functions of KQL
+FROBNICATE(a) ==> !FROBNICATE
