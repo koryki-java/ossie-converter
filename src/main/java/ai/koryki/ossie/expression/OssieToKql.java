@@ -24,8 +24,8 @@ import org.antlr.v4.runtime.tree.TerminalNode;
  *
  * <p>What KQL cannot say is reported in {@link Result#problems()} and never guessed: a function
  * koryki does not have, a date part it has no function for, {@code NULLS FIRST}, {@code RANGE}
- * frames, boolean literals, {@code TRY_CAST}. The text of such an expression is still produced, as
- * far as it goes, so that a message can show it.
+ * frames, boolean literals, a {@code TRY_CAST} to a type without a {@code try_to_*}. The text of
+ * such an expression is still produced, as far as it goes, so that a message can show it.
  */
 public final class OssieToKql {
 
@@ -286,23 +286,46 @@ public final class OssieToKql {
 
     private String cast(OssieExpressionParser.CastExprContext c) {
         String value = t(c.expr());
-        if (c.TRY_CAST() != null) {
-            return unsupported("TRY_CAST: a KQL conversion that fails fails the query", c);
-        }
+        boolean attempt = c.TRY_CAST() != null;
         String type = unquote(c.dataType().identifier().getText()).toLowerCase(Locale.ROOT);
         var numbers = c.dataType().NUMBER();
         if (DECIMALS.contains(type)) {
             // a decimal of no stated precision is Ossie's engine's choice; KQL wants it written
             if (numbers.isEmpty()) {
                 return unsupported(
-                        "CAST to " + type.toUpperCase(Locale.ROOT) + " without a precision", c);
+                        (attempt ? "TRY_CAST" : "CAST")
+                                + " to "
+                                + type.toUpperCase(Locale.ROOT)
+                                + " without a precision",
+                        c);
             }
             String scale = numbers.size() > 1 ? numbers.get(1).getText() : "0";
-            return "to_decimal(" + value + ", " + numbers.get(0).getText() + ", " + scale + ")";
+            return (attempt ? "try_to_decimal(" : "to_decimal(")
+                    + value
+                    + ", "
+                    + numbers.get(0).getText()
+                    + ", "
+                    + scale
+                    + ")";
         }
         String function = CASTS.get(type);
         if (function == null) {
-            return unsupported("CAST to " + type.toUpperCase(Locale.ROOT) + ": no such type", c);
+            return unsupported(
+                    (attempt ? "TRY_CAST" : "CAST")
+                            + " to "
+                            + type.toUpperCase(Locale.ROOT)
+                            + ": no such type",
+                    c);
+        }
+        if (attempt) {
+            // KQL's blank-on-failure conversions read text and exist for these types only
+            String tried = "try_" + function;
+            if (!KNOWN.contains(tried)) {
+                return unsupported(
+                        "TRY_CAST to " + type.toUpperCase(Locale.ROOT) + ": KQL has no " + tried,
+                        c);
+            }
+            function = tried;
         }
         return function + "(" + value + ")";
     }

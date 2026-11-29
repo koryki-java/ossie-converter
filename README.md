@@ -60,10 +60,11 @@ metric stays out and `notes()` says why.
 | `DATEADD(day\|week\|month\|quarter\|year, n, x)` | `day_add`, `day_add(x, n * 7)`, `month_add`, `month_add(x, n * 3)`, `year_add` |
 | `DATEDIFF(day\|month\|year, a, b)` | `days_between`, `months_between`, `years_between` |
 | `CAST(x AS INT\|BIGINT\|DOUBLE\|VARCHAR\|DATE\|…)`, `DATE '…'` | `to_integer(x)`, `to_bigint`, `to_double`, `to_text`, `to_date`, … |
+| `TRY_CAST(x AS INT\|BIGINT\|SMALLINT\|FLOAT\|DOUBLE\|DECIMAL(p,s)\|DATE\|TIMESTAMP)` | `try_to_integer(x)`, …: a blank where the text is not a value. Not on MariaDB and SQLite |
 | `OVER (PARTITION BY … ORDER BY … ROWS …)` | `OVER (PARTITION … ORDER … ROWS BETWEEN …)` |
 
-Not expressible, with the reason in the note: the literals `TRUE`/`FALSE`, `CURRENT_TIME`, `TRY_CAST`,
-`DISTINCT` on anything but `COUNT`, `DATEADD`/`DATEDIFF` of hours, minutes and seconds, `TO_DATE` and
+Not expressible, with the reason in the note: the literals `TRUE`/`FALSE`, `CURRENT_TIME`,
+`TRY_CAST` to boolean, time or text, `DISTINCT` on anything but `COUNT`, `DATEADD`/`DATEDIFF` of hours, minutes and seconds, `TO_DATE` and
 `TO_TIMESTAMP` with a format (the tokens differ), a descending percentile, `RANGE` frames, `NULLS
 FIRST/LAST`, mixed `ASC`/`DESC` in one window, and every function koryki does not have (`ANY_VALUE`
 ...). The names are held against the function catalog of `koryki-core`, so a mapping to a function that
