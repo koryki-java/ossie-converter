@@ -1,0 +1,31 @@
+version: "0.3.0.dev0"
+name: string_literals
+description: Text literals with a quote inside, in a metric and in a dataset metric
+datasets:
+  - name: customers
+    description: One row per customer
+    source: sales.public.customers
+    primary_key: [customer_id]
+    fields:
+      - name: customer_id
+        expression:
+          sql: customer_id
+        datatype: Integer
+      - name: last_name
+        expression:
+          sql: last_name
+        datatype: String
+      - name: first_name
+        expression:
+          sql: first_name
+        datatype: String
+    metrics:
+      - name: obrien_count
+        description: Customers called O'Brien
+        expression:
+          sql: COUNT(CASE WHEN last_name = 'O''Brien' THEN customer_id END)
+metrics:
+  - name: quoted_count
+    description: Customers whose first name is not the one with a quote
+    expression:
+      sql: COUNT(CASE WHEN customers.first_name <> 'D''Arcy' THEN customers.customer_id END)

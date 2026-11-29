@@ -73,7 +73,10 @@ TO_CHAR(order_date, 'YYYY-MM') ==> to_char(order_date, 'YYYY-MM')
 
 # --- strings
 CONCAT(first_name, last_name) ==> concat(first_name, last_name)
-first_name || ' ' || last_name ==> concat(concat(first_name, ' '), last_name)
+first_name || ' ' || last_name ==> case(NOT (first_name ISNULL OR last_name ISNULL), concat(first_name, ' ', last_name))
+'a' || 'b' ==> concat('a', 'b')
+a || (b + 1) ==> case(NOT (a ISNULL OR ((b + 1)) ISNULL), concat(a, (b + 1)))
+name || 'x' ==> case(NOT name ISNULL, concat(name, 'x'))
 LENGTH(name) ==> char_length(name)
 LOWER(name) ==> lower(name)
 UPPER(name) ==> upper(name)
@@ -205,3 +208,8 @@ RANK() OVER (ORDER BY b, c DESC) ==> !one direction
 
 # --- not functions of KQL
 FROBNICATE(a) ==> !FROBNICATE
+'it''s' ==> 'it\'s'
+name = 'O''Brien' ==> name = 'O\'Brien'
+a || 'it''s' ==> case(NOT a ISNULL, concat(a, 'it\'s'))
+x LIKE '50%' ==> x LIKE '50%'
+'a\''b' ==> !backslash before a quote

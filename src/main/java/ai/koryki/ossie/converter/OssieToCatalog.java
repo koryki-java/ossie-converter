@@ -148,8 +148,9 @@ public final class OssieToCatalog {
             relationship(r, built, schema, model, notes, linkNames);
         }
         restore(ossie, schema, model);
-        defaults(schema, notes);
         MeasureCatalog measures = MetricsToMeasures.convert(ossie, built, notes);
+        // after the measures: they add the columns they read, and those need a concept too
+        defaults(schema, notes);
         return new CatalogConversion(schema, model, measures, notes);
     }
 
@@ -284,7 +285,11 @@ public final class OssieToCatalog {
                 index.setUnique(true);
                 indexes.add(index);
             } else {
-                notes.add(d.name() + ".unique_keys " + uk + ": names a computed field; left out");
+                notes.add(
+                        d.name()
+                                + ".unique_keys "
+                                + uk
+                                + ": names a field that is no column (computed or unknown); left out");
             }
         }
         if (!indexes.isEmpty()) {
@@ -445,7 +450,9 @@ public final class OssieToCatalog {
         List<String> start = columns(r.fromColumns(), from);
         List<String> end = columns(r.toColumns(), to);
         if (start == null || end == null) {
-            notes.add(r.name() + ": names a computed field; relationship skipped");
+            notes.add(
+                    r.name()
+                            + ": names a field that is no column (computed or unknown); relationship skipped");
             return;
         }
         Relation relation = new Relation(r.name());

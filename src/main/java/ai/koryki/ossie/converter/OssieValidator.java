@@ -66,6 +66,7 @@ public final class OssieValidator {
 
     private static void dataset(Dataset d, String path, List<Issue> issues) {
         Set<String> names = new HashSet<>();
+        Set<String> fieldNames = new HashSet<>();
         for (Field f : d.fields()) {
             String fp = path + ".fields[" + f.name() + "]";
             if (blank(f.name())) {
@@ -75,6 +76,7 @@ public final class OssieValidator {
             if (!names.add(key(f.name()))) {
                 error(issues, fp, "duplicate field name");
             }
+            fieldNames.add(key(f.name()));
             expression(f.expression(), fp + ".expression", issues);
         }
         for (Metric m : d.metrics()) {
@@ -84,7 +86,7 @@ public final class OssieValidator {
             }
             metric(m, mp, issues);
         }
-        fieldsExist(d.primaryKey(), names, path + ".primary_key", issues);
+        fieldsExist(d.primaryKey(), fieldNames, path + ".primary_key", issues);
         if (new HashSet<>(d.primaryKey().stream().map(OssieValidator::key).toList()).size()
                 != d.primaryKey().size()) {
             error(issues, path + ".primary_key", "names a field twice");
@@ -93,7 +95,7 @@ public final class OssieValidator {
         int i = 0;
         for (List<String> uk : d.uniqueKeys()) {
             String up = path + ".unique_keys[" + i++ + "]";
-            fieldsExist(uk, names, up, issues);
+            fieldsExist(uk, fieldNames, up, issues);
             Set<String> k = new HashSet<>(uk.stream().map(OssieValidator::key).toList());
             if (k.size() != uk.size()) {
                 error(issues, up, "names a field twice");

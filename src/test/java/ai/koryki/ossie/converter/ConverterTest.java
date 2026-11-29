@@ -31,6 +31,8 @@ class ConverterTest {
                 "tpcds_semantic_model.yaml",
                 "flights.semantic_model.yaml",
                 "sap_business_partner.semantic_model.yaml",
+                // text literals with a quote inside
+                "string_literals.yaml",
                 // apache/ossie compliance/query/scott
                 "scott_model.ossie.yaml",
                 // apache/ossie examples

@@ -169,7 +169,7 @@ public final class OssieToKql {
         }
         if (node instanceof OssieExpressionParser.AdditiveValueContext c
                 && c.op.getType() == OssieExpressionLexer.CONCAT) {
-            return "concat(" + t(c.valueExpr(0)) + ", " + t(c.valueExpr(1)) + ")";
+            return concat(c);
         }
         if (node instanceof OssieExpressionParser.UnaryValueContext c
                 && c.op.getType() == OssieExpressionLexer.PLUS) {
@@ -200,8 +200,11 @@ public final class OssieToKql {
             return unsupported(
                     "the literal " + c.getText().toUpperCase(Locale.ROOT) + ": KQL has none", c);
         }
+        if (node instanceof OssieExpressionParser.StringLiteralContext c) {
+            return string(c.STRING().getText(), c);
+        }
         if (node instanceof OssieExpressionParser.TypedLiteralContext c) {
-            String text = c.STRING().getText();
+            String text = string(c.STRING().getText(), c);
             return (c.typeName.getType() == OssieExpressionLexer.DATE
                             ? "to_date("
                             : c.typeName.getType() == OssieExpressionLexer.TIME
@@ -214,6 +217,23 @@ public final class OssieToKql {
             return call(c);
         }
         return children(node);
+    }
+
+    /**
+     * A text literal. SQL writes a quote inside it as {@code ''}; KQL writes {@code \'}, and a
+     * backslash is an ordinary character there, except that the lexer reads {@code \'} as the
+     * escape. A backslash directly before a quote in the value has no KQL spelling.
+     */
+    private String string(String token, ParserRuleContext at) {
+        String body = token.substring(1, token.length() - 1);
+        if (!body.contains("''")) {
+            return token;
+        }
+        if (body.contains("\\''")) {
+            return unsupported(
+                    "a text literal with a backslash before a quote: KQL cannot write it", at);
+        }
+        return "'" + body.replace("''", "\\'") + "'";
     }
 
     /** The children as written, with what lies between them (blanks, comments) kept. */
@@ -268,6 +288,43 @@ public final class OssieToKql {
             right = "lower(" + right + ")";
         }
         return (c.NOT() != null ? "NOT " : "") + left + " LIKE " + right;
+    }
+
+    /**
+     * {@code a || b || c}. SQL's operator is NULL when an operand is; KQL's {@code concat} leaves a
+     * NULL operand out. So the join is {@code case(NOT (a ISNULL OR b ISNULL), concat(a, b, c))},
+     * which is NULL when an operand is, for the operands that can be: a text literal cannot.
+     */
+    private String concat(OssieExpressionParser.AdditiveValueContext c) {
+        List<String> operands = new ArrayList<>();
+        operands(c, operands);
+        List<String> blanks = new ArrayList<>();
+        for (String operand : operands) {
+            if (!operand.startsWith("'")) {
+                blanks.add(
+                        (operand.matches("[\\w.]+") ? operand : "(" + operand + ")") + " ISNULL");
+            }
+        }
+        String joined = "concat(" + String.join(", ", operands) + ")";
+        if (blanks.isEmpty()) {
+            return joined;
+        }
+        String none =
+                blanks.size() == 1
+                        ? "NOT " + blanks.get(0)
+                        : "NOT (" + String.join(" OR ", blanks) + ")";
+        return "case(" + none + ", " + joined + ")";
+    }
+
+    /** The operands of a chain of {@code ||}, left to right, translated. */
+    private void operands(OssieExpressionParser.ValueExprContext node, List<String> out) {
+        if (node instanceof OssieExpressionParser.AdditiveValueContext c
+                && c.op.getType() == OssieExpressionLexer.CONCAT) {
+            operands(c.valueExpr(0), out);
+            operands(c.valueExpr(1), out);
+        } else {
+            out.add(t(node));
+        }
     }
 
     private String caseOf(OssieExpressionParser.CaseExprContext c) {
