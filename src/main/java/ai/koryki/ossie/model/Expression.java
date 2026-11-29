@@ -35,4 +35,21 @@ public record Expression(String sql, List<DialectExpression> dialects) {
                 .filter(e -> e != null && !e.isBlank())
                 .findFirst();
     }
+
+    public static final String FALLBACK_DIALECT = "ANSI_SQL";
+
+    /**
+     * What a converter can read: the portable form, else the {@code ANSI_SQL} entry of {@code
+     * dialects}, the nearest to it.
+     */
+    public Optional<String> convertible() {
+        return portable()
+                .or(
+                        () ->
+                                dialects.stream()
+                                        .filter(d -> FALLBACK_DIALECT.equalsIgnoreCase(d.dialect()))
+                                        .map(DialectExpression::expression)
+                                        .filter(e -> e != null && !e.isBlank())
+                                        .findFirst());
+    }
 }

@@ -107,7 +107,7 @@ final class MetricsToMeasures {
      */
     private static boolean derived(
             MeasureCatalog measures, Metric m, Map<String, Built> built, List<String> notes) {
-        String sql = m.expression().portable().orElse(null);
+        String sql = m.expression().convertible().orElse(null);
         if (sql == null) {
             return false;
         }
@@ -212,7 +212,7 @@ final class MetricsToMeasures {
             List<String> notes,
             Set<String> datasets,
             Built[] target) {
-        String sql = m.expression().portable().orElse(null);
+        String sql = m.expression().convertible().orElse(null);
         String kql =
                 m.expression().dialects().stream()
                         .filter(d -> KQL.equalsIgnoreCase(d.dialect()))

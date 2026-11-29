@@ -45,6 +45,24 @@ final class TypeMapping {
         };
     }
 
+    /**
+     * The physical type a family gets when nothing says better: the SQL standard's name for it,
+     * which every dialect reads. A concept needs one; a null one fails the catalog on load.
+     */
+    static String physical(String family) {
+        return switch (family) {
+            case "TEXT" -> "VARCHAR";
+            case "INTEGER" -> "BIGINT";
+            case "DECIMAL" -> "DECIMAL(38,9)";
+            case "FLOAT" -> "DOUBLE";
+            case "BOOLEAN" -> "BOOLEAN";
+            case "DATE" -> "DATE";
+            case "TIME" -> "TIME";
+            case "TIMESTAMP" -> "TIMESTAMP";
+            default -> null;
+        };
+    }
+
     /** The Ossie type of a concept; null if it says no type. */
     static DataType dataType(Concept concept) {
         if (concept == null || concept.getTypeFamily() == null) {

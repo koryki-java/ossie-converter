@@ -123,8 +123,49 @@ public final class OssieToCatalog {
             relationship(r, built, schema, model, notes, linkNames);
         }
         restore(ossie, schema, model);
+        defaults(schema, notes);
         MeasureCatalog measures = MetricsToMeasures.convert(ossie, built, notes);
         return new CatalogConversion(schema, model, measures, notes);
+    }
+
+    /**
+     * What a catalog needs of every column and Ossie does not say: a concept, and a physical type
+     * for it. A field without a {@code datatype} is TEXT, the one family every value has; a family
+     * without a physical type gets the standard's name for it. Each default is a note.
+     */
+    private static void defaults(Schema schema, List<String> notes) {
+        for (Table table : schema.getTables()) {
+            List<String> untyped = new ArrayList<>();
+            for (Column c : table.getColumns()) {
+                if (c.getConcept() == null && c.getConceptRef() == null) {
+                    Concept text = new Concept();
+                    text.setTypeFamily("TEXT");
+                    c.setConcept(text);
+                    untyped.add(c.getName());
+                }
+            }
+            if (!untyped.isEmpty()) {
+                notes.add(
+                        table.getName()
+                                + ": no datatype for "
+                                + untyped
+                                + "; the columns are taken as TEXT");
+            }
+        }
+        List<Concept> concepts = new ArrayList<>();
+        schema.getTables().forEach(t -> t.getColumns().forEach(c -> {
+            if (c.getConcept() != null) {
+                concepts.add(c.getConcept());
+            }
+        }));
+        if (schema.getConcepts() != null) {
+            concepts.addAll(schema.getConcepts().values());
+        }
+        for (Concept concept : concepts) {
+            if (concept.getDialectType() == null && concept.getTypeFamily() != null) {
+                concept.setDialectType(TypeMapping.physical(concept.getTypeFamily()));
+            }
+        }
     }
 
     record Built(Table table, Entity entity, Map<String, String> columnOfField) {}
@@ -142,7 +183,10 @@ public final class OssieToCatalog {
         Set<String> attributeNames = new java.util.HashSet<>();
         for (Field f : d.fields()) {
             Optional<String> column =
-                    f.expression().portable().flatMap(OssieExpressions::columnRef).map(OssieToCatalog::stored);
+                    f.expression().convertible().flatMap(OssieExpressions::columnRef).map(OssieToCatalog::stored);
+            if (column.isPresent() && f.expression().portable().isEmpty()) {
+                notes.add(d.name() + "." + f.name() + ": read from its ANSI_SQL expression");
+            }
             if (column.isEmpty()) {
                 notes.add(d.name() + "." + f.name() + ": a computed field has no column; left out");
                 continue;

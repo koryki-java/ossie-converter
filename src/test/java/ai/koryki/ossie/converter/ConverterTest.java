@@ -33,7 +33,8 @@ class ConverterTest {
                 // apache/ossie compliance/query/scott
                 "scott_model.ossie.yaml",
                 // apache/ossie examples
-                "upstream_minimal.yaml");
+                "upstream_minimal.yaml",
+                "upstream_renamed_fields.yaml");
     }
 
     private static OssieModel example(String file) throws IOException {
@@ -402,7 +403,8 @@ class ConverterTest {
                 c.schema().getTable("o").orElseThrow().getColumns().stream()
                         .anyMatch(col -> col.getName().equals("o_tax")));
         assertEquals(1, Measures.of(c.measures(), "o").size());
-        assertEquals(3, c.notes().size(), c.notes().toString());
+        // the three metrics left out, and the column without a datatype taken as TEXT
+        assertEquals(4, c.notes().size(), c.notes().toString());
 
         OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
         assertEquals(
@@ -460,7 +462,10 @@ class ConverterTest {
         assertEquals("INSTANT", byName.get("b").getConcept().getTypeEncoding());
         assertEquals("TIMESTAMP", byName.get("c").getConcept().getTypeFamily());
         assertEquals(null, byName.get("c").getConcept().getTypeEncoding());
-        assertEquals(null, byName.get("d").getConcept());
-        assertEquals(null, byName.get("e").getConcept());
+        // no type to say, but a column needs a concept: TEXT, with its physical type
+        assertEquals("TEXT", byName.get("d").getConcept().getTypeFamily());
+        assertEquals("TEXT", byName.get("e").getConcept().getTypeFamily());
+        assertEquals("VARCHAR", byName.get("e").getConcept().getDialectType());
+        assertEquals("DECIMAL(38,9)", byName.get("a").getConcept().getDialectType());
     }
 }

@@ -117,3 +117,12 @@ or attribute's name is the KQL name, its `table` or `column` the spelling the da
   own spelling with it); written in quotes (`"Order Date"`) it keeps its case, and the renderer quotes it.
 - `schemaPrefix` is one name, the schema. A database in front of it (`db.schema.table`) is not kept:
   the connection says which database.
+
+## Defaults: what a catalog needs and Ossie does not say
+
+- A field without a `datatype` (or an `Opaque` one) is a TEXT column; a note lists them per table.
+- Every concept gets a physical type if it has none: `VARCHAR`, `BIGINT`, `DECIMAL(38,9)`, `DOUBLE`,
+  `BOOLEAN`, `DATE`, `TIME`, `TIMESTAMP`.
+- A field with no `OSSIE_SQL_2026` expression is read from its `ANSI_SQL` one; a note says so.
+
+`ExecutableCatalogTest` converts the examples and queries every entity and link of the result.
