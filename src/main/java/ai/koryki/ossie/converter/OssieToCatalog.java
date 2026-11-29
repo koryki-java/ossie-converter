@@ -37,9 +37,9 @@ import java.util.Set;
  *   <li>field whose expression is one column: {@link Column} and {@link Attribute}; the attribute
  *       name is the field name in KQL's form, the column the attribute's {@code column}
  *   <li>names: KQL has lower-case names only, so a name is lower-cased and made of {@code
- *       [a-z0-9_]}. The stored spelling of a table or column follows SQL: written without quotes
- *       it is lower case (every engine reaches its own spelling with it), written in quotes it
- *       is kept, and the renderer quotes it again
+ *       [a-z0-9_]}. The stored spelling of a table or column follows SQL: written without quotes it
+ *       is lower case (every engine reaches its own spelling with it), written in quotes it is
+ *       kept, and the renderer quotes it again
  *   <li>{@code primary_key}: {@code pkPos} of the columns; {@code unique_keys}: unique {@link
  *       Index}
  *   <li>relationship: {@link Relation} and {@link Link}, with the field names resolved to columns
@@ -153,11 +153,16 @@ public final class OssieToCatalog {
             }
         }
         List<Concept> concepts = new ArrayList<>();
-        schema.getTables().forEach(t -> t.getColumns().forEach(c -> {
-            if (c.getConcept() != null) {
-                concepts.add(c.getConcept());
-            }
-        }));
+        schema.getTables()
+                .forEach(
+                        t ->
+                                t.getColumns()
+                                        .forEach(
+                                                c -> {
+                                                    if (c.getConcept() != null) {
+                                                        concepts.add(c.getConcept());
+                                                    }
+                                                }));
         if (schema.getConcepts() != null) {
             concepts.addAll(schema.getConcepts().values());
         }
@@ -183,7 +188,10 @@ public final class OssieToCatalog {
         Set<String> attributeNames = new java.util.HashSet<>();
         for (Field f : d.fields()) {
             Optional<String> column =
-                    f.expression().convertible().flatMap(OssieExpressions::columnRef).map(OssieToCatalog::stored);
+                    f.expression()
+                            .convertible()
+                            .flatMap(OssieExpressions::columnRef)
+                            .map(OssieToCatalog::stored);
             if (column.isPresent() && f.expression().portable().isEmpty()) {
                 notes.add(d.name() + "." + f.name() + ": read from its ANSI_SQL expression");
             }
@@ -218,8 +226,7 @@ public final class OssieToCatalog {
                     });
             String attribute = unique(kqlName(f.name()), attributeNames);
             if (!attribute.equals(f.name())) {
-                notes.add(
-                        d.name() + "." + f.name() + ": is called '" + attribute + "' in KQL");
+                notes.add(d.name() + "." + f.name() + ": is called '" + attribute + "' in KQL");
             }
             Attribute a = new Attribute(attribute);
             a.setLabel(f.label());

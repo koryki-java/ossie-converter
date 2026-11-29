@@ -30,6 +30,12 @@ dependencies {
     // A real catalog (schema, model, measures) to round-trip.
     testImplementation libs.koryki.northwind.catalog
 
+    // The dialects the converted catalogs are run on, against the Northwind databases.
+    testImplementation libs.koryki.postgresql
+    testImplementation libs.koryki.oracle
+    // koryki-oracle leaves its driver to the consumer
+    testRuntimeOnly libs.ojdbc11
+
     testImplementation platform(libs.junit.bom)
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
@@ -44,9 +50,33 @@ tasks.named('generateGrammarSource', AntlrTask) {
     arguments += ['-visitor', '-long-messages', '-Werror', '-package', 'ai.koryki.ossie.expression']
 }
 
+// The Northwind corpus (koryki-java/northwind) holds the Ossie model of Northwind, and the
+// databases are the ones core's dialect tests use: '<dialect>.northwind.url|user|password' in
+// gradle.properties. Without them the dialect tests are skipped.
+def corpus = 'fixture/src/main/resources/ai/koryki/fixture'
+def fixtureRoot = System.getProperty('test.root')
+        ?: providers.gradleProperty('test.root').orNull
+        ?: (file('../northwind').isDirectory() ? file('../northwind').absolutePath : null)
+
 tasks.named('test') {
     useJUnitPlatform()
     testLogging { exceptionFormat 'full' }
+    if (fixtureRoot != null) {
+        systemProperty 'test.root', fixtureRoot
+        systemProperty 'test.corpus', corpus
+        inputs.dir(file(fixtureRoot).toPath().resolve(corpus).toFile())
+                .withPropertyName('corpus')
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+                .optional()
+    }
+    ['postgresql', 'oracle'].each { dialect ->
+        ['url', 'user', 'password'].each { key ->
+            def value = providers.gradleProperty("${dialect}.northwind.${key}").orNull
+            if (value != null) {
+                systemProperty "${dialect}.northwind.${key}", value
+            }
+        }
+    }
 }
 
 spotless {

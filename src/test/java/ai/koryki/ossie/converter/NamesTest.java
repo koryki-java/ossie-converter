@@ -67,7 +67,9 @@ class NamesTest {
                 runway.getAttributes().stream().map(Attribute::getName).toList());
         assertEquals("umsatz_2026", c.model().getEntities().get(1).getName());
         assertEquals("fk_runway", c.model().getLinks().get(0).getName());
-        assertTrue(c.notes().stream().anyMatch(n -> n.contains("'order_date_2'")), c.notes()::toString);
+        assertTrue(
+                c.notes().stream().anyMatch(n -> n.contains("'order_date_2'")),
+                c.notes()::toString);
     }
 
     @Test
@@ -87,9 +89,11 @@ class NamesTest {
         Entity umsatz = c.model().getEntities().get(1);
         assertEquals("Umsatz 2026", umsatz.getTable());
         assertEquals("Betrag", umsatz.getAttributes().get(0).getColumn());
-        assertEquals("Order Date", c.model().getEntities().get(0).getAttributes().get(1).getColumn());
+        assertEquals(
+                "Order Date", c.model().getEntities().get(0).getAttributes().get(1).getColumn());
         // the lower-case column has the KQL name of its field, plus a number: it is named
-        assertEquals("order_date", c.model().getEntities().get(0).getAttributes().get(2).getColumn());
+        assertEquals(
+                "order_date", c.model().getEntities().get(0).getAttributes().get(2).getColumn());
     }
 
     /** The names meet the renderer: bare where the database folds, quoted where it matches. */

@@ -6,6 +6,9 @@ jackson-annotations = "2.23"
 junit = "6.1.3"
 koryki-core = "0.5.0"
 koryki-measures = "0.5.0"
+ojdbc = "23.26.4.0.0"
+# the dialects are published with core; core 0.5.0 itself is replaced by the same snapshot
+koryki-dialects = "0.5.1-SNAPSHOT"
 koryki-northwind-catalog = "0.5.1"
 spotless = "8.10.4"
 google-java-format = "1.36.1"
@@ -24,6 +27,9 @@ jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations
 
 koryki-core = { module = "ai.koryki.core:koryki-core", version.ref = "koryki-core" }
 koryki-northwind-catalog = { module = "ai.koryki.northwind:koryki-northwind-catalog", version.ref = "koryki-northwind-catalog" }
+koryki-postgresql = { module = "ai.koryki.core:koryki-postgresql", version.ref = "koryki-dialects" }
+ojdbc11 = { module = "com.oracle.database.jdbc:ojdbc11", version.ref = "ojdbc" }
+koryki-oracle = { module = "ai.koryki.core:koryki-oracle", version.ref = "koryki-dialects" }
 koryki-measures = { module = "ai.koryki.measures:koryki-measures", version.ref = "koryki-measures" }
 
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }

@@ -126,3 +126,13 @@ or attribute's name is the KQL name, its `table` or `column` the spelling the da
 - A field with no `OSSIE_SQL_2026` expression is read from its `ANSI_SQL` one; a note says so.
 
 `ExecutableCatalogTest` converts the examples and queries every entity and link of the result.
+
+## Northwind on every dialect
+
+The Northwind corpus (`koryki-java/northwind`, `fixture/.../ossie/northwind.ossie.yaml`) holds the
+Ossie model of Northwind in Layer 1: 15 datasets, 19 relationships, metrics. `NorthwindDialectsTest`
+converts it and asks the catalog every entity, every link and every measure, on DuckDB, PostgreSQL
+and Oracle: the SQL is rendered for each; the databases (`<dialect>.northwind.url|user|password` in
+gradle.properties, the ones core's dialect tests use) are asked, and must give the same rows and the
+same measure values. A database that is not configured or not reachable is skipped. A dialect is one
+line in the test, so the others follow.

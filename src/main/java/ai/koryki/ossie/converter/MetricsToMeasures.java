@@ -310,7 +310,8 @@ final class MetricsToMeasures {
             measure.setConcept(TypeMapping.concept(m.datatype()));
         }
         restore(m, measure);
-        boolean kept = !KorykiStash.sub(KorykiStash.read(m.nonportableExtensions()), "measure").isEmpty();
+        boolean kept =
+                !KorykiStash.sub(KorykiStash.read(m.nonportableExtensions()), "measure").isEmpty();
         if (!kept && m.datatype() == null) {
             // a measure from Ossie needs a type; a count and an average say theirs
             DataType derived = typeOf(expression);
