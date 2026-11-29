@@ -9,6 +9,7 @@ import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.converter.OssieToCatalog.Built;
 import ai.koryki.ossie.expression.NotExpressibleException;
 import ai.koryki.ossie.expression.OssieExpressions;
+import ai.koryki.ossie.model.DataType;
 import ai.koryki.ossie.model.Dataset;
 import ai.koryki.ossie.model.DialectExpression;
 import ai.koryki.ossie.model.Metric;
@@ -138,7 +139,9 @@ final class MetricsToMeasures {
                                     }
                                     var read =
                                             Measures.find(
-                                                    measures, b.table().getName(), parts.get(1));
+                                                    measures,
+                                                    b.table().getName(),
+                                                    OssieToCatalog.kqlName(parts.get(1)));
                                     if (read.isEmpty()) {
                                         why[0] =
                                                 parts.get(0)
@@ -286,9 +289,11 @@ final class MetricsToMeasures {
             String expression,
             List<String> notes) {
         Table table = home.table();
-        if (table.getColumns().stream().anyMatch(c -> c.getName().equalsIgnoreCase(m.name()))
+        // agg(x.name) is KQL: the name is lower case there
+        String name = OssieToCatalog.kqlName(m.name());
+        if (table.getColumns().stream().anyMatch(c -> c.getName().equalsIgnoreCase(name))
                 || Measures.of(measures, table.getName()).stream()
-                        .anyMatch(x -> x.getName().equalsIgnoreCase(m.name()))) {
+                        .anyMatch(x -> x.getName().equalsIgnoreCase(name))) {
             notes.add(
                     where
                             + ": the name is already a column or measure of '"
@@ -296,11 +301,44 @@ final class MetricsToMeasures {
                             + "'; metric left out");
             return;
         }
-        Measure measure = new Measure(m.name(), expression);
+        Measure measure = new Measure(name, expression);
         measure.setDescription(m.description());
-        measure.setConcept(m.datatype() == null ? null : TypeMapping.concept(m.datatype()));
+        if (!name.equals(m.name())) {
+            notes.add(where + ": is called '" + name + "' in KQL");
+        }
+        if (m.datatype() != null) {
+            measure.setConcept(TypeMapping.concept(m.datatype()));
+        }
         restore(m, measure);
+        boolean kept = !KorykiStash.sub(KorykiStash.read(m.nonportableExtensions()), "measure").isEmpty();
+        if (!kept && m.datatype() == null) {
+            // a measure from Ossie needs a type; a count and an average say theirs
+            DataType derived = typeOf(expression);
+            if (derived == null) {
+                notes.add(where + ": no datatype and the aggregate does not say one");
+            } else {
+                notes.add(where + ": no datatype; taken as " + derived);
+                measure.setConcept(TypeMapping.concept(derived));
+            }
+        }
         Measures.add(measures, table.getName(), measure);
+    }
+
+    /** The type an aggregate has whatever it reads: counts, averages and sums. */
+    private static DataType typeOf(String expression) {
+        String head = expression.trim().toLowerCase(Locale.ROOT);
+        if (head.startsWith("count") || head.startsWith("approx_count_distinct")) {
+            return DataType.INTEGER;
+        }
+        if (head.startsWith("avg(")
+                || head.startsWith("stddev")
+                || head.startsWith("var_")
+                || head.startsWith("variance")
+                || head.startsWith("median")
+                || head.startsWith("percentile")) {
+            return DataType.FLOAT;
+        }
+        return head.startsWith("sum(") ? DataType.DECIMAL : null;
     }
 
     private static List<String> columnsOf(

@@ -403,8 +403,9 @@ class ConverterTest {
                 c.schema().getTable("o").orElseThrow().getColumns().stream()
                         .anyMatch(col -> col.getName().equals("o_tax")));
         assertEquals(1, Measures.of(c.measures(), "o").size());
-        // the three metrics left out, and the column without a datatype taken as TEXT
-        assertEquals(4, c.notes().size(), c.notes().toString());
+        // the three metrics left out, the column without a datatype taken as TEXT, and the
+        // measure without one as DECIMAL
+        assertEquals(5, c.notes().size(), c.notes().toString());
 
         OssieModel back = CatalogToOssie.convert(c.schema(), c.model(), c.measures()).model();
         assertEquals(

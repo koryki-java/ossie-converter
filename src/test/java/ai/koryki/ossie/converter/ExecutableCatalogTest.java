@@ -10,6 +10,10 @@ import ai.koryki.iql.LinkResolver;
 import ai.koryki.iql.SqlQueryRenderer;
 import ai.koryki.kql.KQLTranspiler;
 import ai.koryki.measure.MeasureCheck;
+import ai.koryki.measure.Measures;
+import ai.koryki.measure.catalog.Measure;
+import ai.koryki.measure.generator.AggRewriter;
+import ai.koryki.measure.generator.Rewritten;
 import ai.koryki.ossie.OssieIO;
 import java.io.IOException;
 import java.io.InputStream;
@@ -72,6 +76,19 @@ class ExecutableCatalogTest {
                                     + to.getAttributes().get(0).getName());
             if (error != null) {
                 failures.add("link " + link + ": " + error);
+            }
+        }
+        AggRewriter rewriter = new AggRewriter(c.schema(), c.model(), c.measures());
+        for (Entity e : c.model().getEntities()) {
+            for (Measure m : Measures.of(c.measures(), e.getTable())) {
+                String kql = "FIND " + e.getName() + " x FETCH agg(x." + m.getName() + ") m";
+                Rewritten r = rewriter.rewrite(kql);
+                queries++;
+                String error =
+                        r.ok() ? run(resolver, r.kql()) : "refused: " + r.violations();
+                if (error != null) {
+                    failures.add("measure " + e.getName() + "." + m.getName() + ": " + error);
+                }
             }
         }
         assertEquals(List.of(), failures, file);
