@@ -1,5 +1,6 @@
 package ai.koryki.ossie.converter;
 
+import ai.koryki.catalog.Tables;
 import ai.koryki.catalog.domain.Attribute;
 import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.domain.Link;
@@ -11,6 +12,7 @@ import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
+import ai.koryki.catalog.schema.TableIdentifier;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.expression.OssieExpressions;
 import ai.koryki.ossie.model.DataType;
@@ -43,8 +45,11 @@ import java.util.Set;
  *   <li>{@code primary_key}: {@code pkPos} of the columns; {@code unique_keys}: unique {@link
  *       Index}
  *   <li>relationship: {@link Relation} and {@link Link}, with the field names resolved to columns
- *   <li>the schema of {@code source}, if all datasets share it: {@code schemaPrefix}, one name. A
- *       database in front of it is not kept: the connection is to one
+ *   <li>the schema of {@code source}: {@code schemaPrefix}, one name, if all datasets share it;
+ *       else the {@link Table#getQualifier qualifier} of each table. A database in front of it is
+ *       not kept: the connection is to one
+ *   <li>two datasets over one table: the catalog has one table of a name, so the second is skipped,
+ *       with a note
  *   <li>metric: a measure of its table, see {@link MetricsToMeasures}
  * </ul>
  *
@@ -77,7 +82,17 @@ public final class OssieToCatalog {
         model.setDescription(ossie.description());
 
         Map<String, Built> built = new LinkedHashMap<>();
+        // the schemas of all the sources: one in common is the schema's prefix, else each table
+        // says where it is
         Set<String> prefixes = new LinkedHashSet<>();
+        for (Dataset d : ossie.datasets()) {
+            if (!isQuery(d.source())) {
+                List<OssieExpressions.Name> parts = OssieExpressions.splitParts(d.source());
+                prefixes.add(parts.size() > 1 ? stored(parts.get(parts.size() - 2)) : "");
+            }
+        }
+        boolean perTable = prefixes.size() > 1;
+        Set<TableIdentifier> identities = new java.util.HashSet<>();
         Set<String> entityNames = new java.util.HashSet<>();
         for (Dataset d : ossie.datasets()) {
             if (isQuery(d.source())) {
@@ -85,11 +100,20 @@ public final class OssieToCatalog {
                 continue;
             }
             List<OssieExpressions.Name> parts = OssieExpressions.splitParts(d.source());
-            // the prefix is one name, the schema; a database in front of it is the connection's
-            if (parts.size() > 1) {
-                prefixes.add(stored(parts.get(parts.size() - 2)));
-            } else {
-                prefixes.add("");
+            String tableName = stored(parts.get(parts.size() - 1));
+            // a database in front of the schema is the connection's
+            String schemaName = parts.size() > 1 ? stored(parts.get(parts.size() - 2)) : "";
+            List<String> qualifier =
+                    !perTable ? null : schemaName.isEmpty() ? List.of() : List.of(schemaName);
+            Table probe = new Table(tableName);
+            probe.setQualifier(qualifier);
+            if (!identities.add(Tables.identifier(probe))) {
+                notes.add(
+                        d.name()
+                                + ": the table '"
+                                + Tables.text(Tables.identifier(probe))
+                                + "' is a dataset already; dataset skipped");
+                continue;
             }
             if (parts.size() > 2) {
                 String database =
@@ -108,15 +132,16 @@ public final class OssieToCatalog {
             if (!entityName.equals(d.name())) {
                 notes.add(d.name() + ": is called '" + entityName + "' in KQL");
             }
-            Built b = dataset(d, stored(parts.get(parts.size() - 1)), entityName, notes);
+            Built b = dataset(d, tableName, entityName, notes);
+            b.table.setQualifier(qualifier);
+            // the entity names its table with the table's own qualifier
+            b.entity.setTableQualifier(qualifier == null || qualifier.isEmpty() ? null : qualifier);
             built.put(key(d.name()), b);
             schema.addTable(b.table);
             model.getEntities().add(b.entity);
         }
-        if (prefixes.size() == 1 && !prefixes.iterator().next().isEmpty()) {
+        if (!perTable && !prefixes.isEmpty() && !prefixes.iterator().next().isEmpty()) {
             schema.setSchemaPrefix(prefixes.iterator().next());
-        } else if (prefixes.size() > 1) {
-            notes.add("the sources have different qualifiers " + prefixes + "; none is kept");
         }
         Set<String> linkNames = new java.util.HashSet<>();
         for (Relationship r : ossie.relationships()) {
@@ -425,7 +450,9 @@ public final class OssieToCatalog {
         }
         Relation relation = new Relation(r.name());
         relation.setStartTable(from.table.getName());
+        relation.setStartQualifier(from.table.getQualifier());
         relation.setEndTable(to.table.getName());
+        relation.setEndQualifier(to.table.getQualifier());
         relation.setStartColumns(start);
         relation.setEndColumns(end);
         Link link = new Link();

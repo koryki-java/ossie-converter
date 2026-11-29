@@ -1,6 +1,8 @@
 package ai.koryki.ossie.converter;
 
 import ai.koryki.catalog.SchemaToModel;
+import ai.koryki.catalog.TableNames;
+import ai.koryki.catalog.Tables;
 import ai.koryki.catalog.domain.Attribute;
 import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.domain.Model;
@@ -10,6 +12,7 @@ import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
+import ai.koryki.catalog.schema.TableIdentifier;
 import ai.koryki.measure.Measures;
 import ai.koryki.measure.catalog.MeasureCatalog;
 import ai.koryki.ossie.expression.OssieExpressions;
@@ -52,30 +55,35 @@ public final class CatalogToOssie {
         Model semantic = model != null ? model : SchemaToModel.convert(schema);
         List<String> notes = new ArrayList<>();
 
-        Map<String, Entity> entityOf = new LinkedHashMap<>();
+        Map<TableIdentifier, Entity> entityOf = new LinkedHashMap<>();
         for (Entity e : semantic.getEntities()) {
-            String table = e.getTable() != null ? e.getTable() : e.getName();
-            if (entityOf.putIfAbsent(key(table), e) != null) {
+            TableIdentifier table = Tables.identifier(e);
+            if (entityOf.putIfAbsent(folded(table), e) != null) {
                 notes.add(
                         e.getName()
                                 + ": the table '"
-                                + table
+                                + Tables.text(table)
                                 + "' already has an entity; left out");
             }
         }
-        Map<String, Entity> defaults = new LinkedHashMap<>();
-        SchemaToModel.convert(schema).getEntities().forEach(e -> defaults.put(key(e.getName()), e));
+        Map<TableIdentifier, Entity> defaults = new LinkedHashMap<>();
+        SchemaToModel.convert(schema)
+                .getEntities()
+                .forEach(e -> defaults.put(folded(Tables.identifier(e)), e));
 
         List<Dataset> datasets = new ArrayList<>();
-        Map<String, Map<String, String>> fieldOfColumn = new LinkedHashMap<>();
-        Map<String, String> datasetOfTable = new LinkedHashMap<>();
+        Map<TableIdentifier, Map<String, String>> fieldOfColumn = new LinkedHashMap<>();
+        Map<TableIdentifier, String> datasetOfTable = new LinkedHashMap<>();
         for (Table table : schema.getTables()) {
             Entity entity =
-                    entityOf.getOrDefault(key(table.getName()), defaults.get(key(table.getName())));
+                    entityOf.getOrDefault(
+                            folded(Tables.identifier(table)),
+                            defaults.get(folded(Tables.identifier(table))));
             Map<String, String> fields = new LinkedHashMap<>();
             datasets.add(dataset(schema, table, entity, fields, notes));
-            fieldOfColumn.put(key(table.getName()), fields);
-            datasetOfTable.put(key(table.getName()), datasets.get(datasets.size() - 1).name());
+            fieldOfColumn.put(folded(Tables.identifier(table)), fields);
+            datasetOfTable.put(
+                    folded(Tables.identifier(table)), datasets.get(datasets.size() - 1).name());
         }
 
         if (measures != null) {
@@ -87,8 +95,8 @@ public final class CatalogToOssie {
                         d.withMetrics(
                                 MeasuresToMetrics.convert(
                                         d,
-                                        Measures.of(measures, table.getName()),
-                                        fieldOfColumn.get(key(table.getName())),
+                                        Measures.of(measures, Tables.identifier(table)),
+                                        fieldOfColumn.get(folded(Tables.identifier(table))),
                                         schema,
                                         notes)));
             }
@@ -225,10 +233,13 @@ public final class CatalogToOssie {
                 }
             }
         }
-        String source = OssieExpressions.identifier(table.getName());
-        if (schema.getSchemaPrefix() != null && !schema.getSchemaPrefix().isBlank()) {
-            source = schema.getSchemaPrefix() + "." + source;
-        }
+        // each part is one name and is quoted as it needs
+        List<String> sourceParts = new ArrayList<>(TableNames.qualifier(schema, table));
+        sourceParts.add(table.getName());
+        String source =
+                sourceParts.stream()
+                        .map(OssieExpressions::identifier)
+                        .collect(java.util.stream.Collectors.joining("."));
         String exported =
                 first(
                         entity.getDescription(),
@@ -314,13 +325,15 @@ public final class CatalogToOssie {
 
     private static Relationship relationship(
             Relation r,
-            Map<String, String> datasetOfTable,
-            Map<String, Map<String, String>> fieldOfColumn,
+            Map<TableIdentifier, String> datasetOfTable,
+            Map<TableIdentifier, Map<String, String>> fieldOfColumn,
             List<String> notes) {
-        String from = datasetOfTable.get(key(r.getStartTable()));
-        String to = datasetOfTable.get(key(r.getEndTable()));
-        List<String> start = fields(r.getStartColumns(), fieldOfColumn.get(key(r.getStartTable())));
-        List<String> end = fields(r.getEndColumns(), fieldOfColumn.get(key(r.getEndTable())));
+        TableIdentifier startTable = folded(Tables.startIdentifier(r));
+        TableIdentifier endTable = folded(Tables.endIdentifier(r));
+        String from = datasetOfTable.get(startTable);
+        String to = datasetOfTable.get(endTable);
+        List<String> start = fields(r.getStartColumns(), fieldOfColumn.get(startTable));
+        List<String> end = fields(r.getEndColumns(), fieldOfColumn.get(endTable));
         if (from == null || to == null || start == null || end == null || start.isEmpty()) {
             notes.add(
                     r.getName()
@@ -345,6 +358,12 @@ public final class CatalogToOssie {
                         ? List.of()
                         : List.of(new NonportableExtension(OssieToCatalog.VENDOR, data));
         return new Relationship(r.getName(), from, to, start, end, null, extensions);
+    }
+
+    /** A table as the converter compares tables: names and qualifier parts without case. */
+    private static TableIdentifier folded(TableIdentifier id) {
+        return new TableIdentifier(
+                id.qualifier().stream().map(CatalogToOssie::key).toList(), key(id.name()));
     }
 
     private static List<String> fields(List<String> columns, Map<String, String> fieldOfColumn) {

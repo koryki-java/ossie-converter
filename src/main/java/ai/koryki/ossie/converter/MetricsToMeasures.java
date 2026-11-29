@@ -1,5 +1,6 @@
 package ai.koryki.ossie.converter;
 
+import ai.koryki.catalog.Tables;
 import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Table;
 import ai.koryki.kql.KQLReader;
@@ -140,7 +141,7 @@ final class MetricsToMeasures {
                                     var read =
                                             Measures.find(
                                                     measures,
-                                                    b.table().getName(),
+                                                    Tables.identifier(b.table()),
                                                     OssieToCatalog.kqlName(parts.get(1)));
                                     if (read.isEmpty()) {
                                         why[0] =
@@ -292,7 +293,7 @@ final class MetricsToMeasures {
         // agg(x.name) is KQL: the name is lower case there
         String name = OssieToCatalog.kqlName(m.name());
         if (table.getColumns().stream().anyMatch(c -> c.getName().equalsIgnoreCase(name))
-                || Measures.of(measures, table.getName()).stream()
+                || Measures.of(measures, Tables.identifier(table)).stream()
                         .anyMatch(x -> x.getName().equalsIgnoreCase(name))) {
             notes.add(
                     where
@@ -322,7 +323,7 @@ final class MetricsToMeasures {
                 measure.setConcept(TypeMapping.concept(derived));
             }
         }
-        Measures.add(measures, table.getName(), measure);
+        Measures.add(measures, Tables.identifier(table), measure);
     }
 
     /** The type an aggregate has whatever it reads: counts, averages and sums. */

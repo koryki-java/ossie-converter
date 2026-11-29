@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.koryki.catalog.Tables;
 import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Relation;
@@ -70,16 +71,13 @@ class ConverterTest {
         assertEquals(List.of(), OssieValidator.validate(back));
         for (Dataset d : back.datasets()) {
             Dataset original = m.dataset(d.name()).orElseThrow();
-            if (c.schema().getSchemaPrefix() != null) {
-                // a name without quotes is folded, and a database in front of the schema is
-                // the connection's: what is left is the end of the source
-                assertTrue(
-                        original.source().toLowerCase().endsWith(d.source().toLowerCase()),
-                        d.source());
-            } else {
-                // sources in different schemas: the catalog has one prefix, so only the table stays
-                assertTrue(original.source().endsWith(d.source()), d.source());
-                assertTrue(c.notes().stream().anyMatch(n -> n.contains("different qualifiers")));
+            // a name without quotes is folded, and a database in front of the schema is the
+            // connection's: what is left is the end of the source
+            assertTrue(
+                    original.source().toLowerCase().endsWith(d.source().toLowerCase()), d.source());
+            if (c.schema().getSchemaPrefix() == null) {
+                // sources in different schemas: each table says where it is
+                assertTrue(c.schema().getTables().stream().allMatch(t -> t.getQualifier() != null));
             }
             assertEquals(
                     original.primaryKey().stream().map(String::toLowerCase).toList(),
@@ -98,7 +96,7 @@ class ConverterTest {
         CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
         Schema schema = c.schema();
         assertEquals("public", schema.getSchemaPrefix());
-        Table sales = schema.getTable("store_sales").orElseThrow();
+        Table sales = Tables.find(schema, "store_sales").orElseThrow();
         assertEquals(
                 1,
                 sales.getColumns().stream()
@@ -115,8 +113,8 @@ class ConverterTest {
                         .orElseThrow());
         assertFalse(schema.getRelations().isEmpty());
         Relation r = schema.getRelations().get(0);
-        assertTrue(schema.getTable(r.getStartTable()).isPresent());
-        assertTrue(schema.getTable(r.getEndTable()).isPresent());
+        assertTrue(Tables.find(schema, r.getStartTable()).isPresent());
+        assertTrue(Tables.find(schema, r.getEndTable()).isPresent());
         assertEquals(r.getStartColumns().size(), r.getEndColumns().size());
         assertTrue(c.notes().stream().anyMatch(n -> n.contains("metric")), c.notes().toString());
     }
@@ -139,7 +137,7 @@ class ConverterTest {
                                 expression: {sql: first_name || ' ' || last_name}
                         """);
         CatalogConversion c = OssieToCatalog.convert(m);
-        Table t = c.schema().getTable("cust").orElseThrow();
+        Table t = Tables.find(c.schema(), "cust").orElseThrow();
         assertEquals(List.of("cust_id"), t.getColumns().stream().map(Column::getName).toList());
         Entity e = c.model().getEntity("customers").orElseThrow();
         assertEquals("cust_id", e.getAttribute("id").orElseThrow().getColumn());
@@ -400,7 +398,7 @@ class ConverterTest {
                 Measures.find(c.measures(), "o", "revenue").orElseThrow().getExpression());
         // o_tax is a column of the table, though no field exposes it
         assertTrue(
-                c.schema().getTable("o").orElseThrow().getColumns().stream()
+                Tables.find(c.schema(), "o").orElseThrow().getColumns().stream()
                         .anyMatch(col -> col.getName().equals("o_tax")));
         assertEquals(1, Measures.of(c.measures(), "o").size());
         // the three metrics left out, the column without a datatype taken as TEXT, and the
@@ -454,7 +452,7 @@ class ConverterTest {
                               - {name: d, expression: {sql: d}, datatype: Opaque}
                               - {name: e, expression: {sql: e}}
                         """);
-        Table t = OssieToCatalog.convert(m).schema().getTable("t").orElseThrow();
+        Table t = Tables.find(OssieToCatalog.convert(m).schema(), "t").orElseThrow();
         var byName =
                 t.getColumns().stream()
                         .collect(java.util.stream.Collectors.toMap(Column::getName, x -> x));

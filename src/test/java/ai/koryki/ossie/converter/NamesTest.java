@@ -3,6 +3,7 @@ package ai.koryki.ossie.converter;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.koryki.catalog.Tables;
 import ai.koryki.catalog.domain.Attribute;
 import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.schema.Column;
@@ -75,7 +76,7 @@ class NamesTest {
     @Test
     void anUnquotedNameIsStoredInLowerCase() {
         CatalogConversion c = convert();
-        Table runways = c.schema().getTable("runways").orElseThrow();
+        Table runways = Tables.find(c.schema(), "runways").orElseThrow();
         assertEquals("runways", c.model().getEntities().get(0).getTable());
         assertEquals(
                 List.of("runway_id", "Order Date", "order_date"),
