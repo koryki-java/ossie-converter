@@ -54,8 +54,13 @@ public final class OssieValidator {
         for (Relationship r : model.relationships()) {
             relationship(model, r, relationshipNames, issues);
         }
+        Set<String> metricNames = new HashSet<>();
         for (Metric m : model.metrics()) {
-            metric(m, "metrics[" + m.name() + "]", issues);
+            String path = "metrics[" + m.name() + "]";
+            if (!blank(m.name()) && !metricNames.add(key(m.name()))) {
+                error(issues, path, "duplicate metric name");
+            }
+            metric(m, path, issues);
         }
         return issues;
     }

@@ -79,4 +79,23 @@ class ReviewFixesTest {
                 expressions.stream().anyMatch(e -> e.contains("'D\\'Arcy'")),
                 expressions::toString);
     }
+
+    @Test
+    void aModelMetricNameIsUsedOnce() {
+        OssieModel m =
+                OssieIO.read(
+                        MODEL
+                                + """
+                                metrics:
+                                  - name: n
+                                    expression: {sql: "COUNT(orders.id)"}
+                                  - name: N
+                                    expression: {sql: "COUNT(orders.id)"}
+                                """);
+
+        List<String> messages = OssieValidator.validate(m).stream().map(Issue::toString).toList();
+
+        assertEquals(1, messages.size(), messages::toString);
+        assertTrue(messages.get(0).contains("duplicate metric name"), messages::toString);
+    }
 }
