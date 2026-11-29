@@ -31,7 +31,9 @@ class ConverterTest {
                 "flights.semantic_model.yaml",
                 "sap_business_partner.semantic_model.yaml",
                 // apache/ossie compliance/query/scott
-                "scott_model.ossie.yaml");
+                "scott_model.ossie.yaml",
+                // apache/ossie examples
+                "upstream_minimal.yaml");
     }
 
     private static OssieModel example(String file) throws IOException {
@@ -68,13 +70,20 @@ class ConverterTest {
         for (Dataset d : back.datasets()) {
             Dataset original = m.dataset(d.name()).orElseThrow();
             if (c.schema().getSchemaPrefix() != null) {
-                assertEquals(original.source(), d.source());
+                // a name without quotes is folded, and a database in front of the schema is
+                // the connection's: what is left is the end of the source
+                assertTrue(
+                        original.source().toLowerCase().endsWith(d.source().toLowerCase()),
+                        d.source());
             } else {
                 // sources in different schemas: the catalog has one prefix, so only the table stays
                 assertTrue(original.source().endsWith(d.source()), d.source());
                 assertTrue(c.notes().stream().anyMatch(n -> n.contains("different qualifiers")));
             }
-            assertEquals(original.primaryKey(), d.primaryKey(), d.name());
+            assertEquals(
+                    original.primaryKey().stream().map(String::toLowerCase).toList(),
+                    d.primaryKey().stream().map(String::toLowerCase).toList(),
+                    d.name());
             assertEquals(original.description(), d.description());
         }
     }
@@ -87,7 +96,7 @@ class ConverterTest {
     void tpcdsInDetail() throws IOException {
         CatalogConversion c = OssieToCatalog.convert(example("tpcds_semantic_model.yaml"));
         Schema schema = c.schema();
-        assertEquals("tpcds.public", schema.getSchemaPrefix());
+        assertEquals("public", schema.getSchemaPrefix());
         Table sales = schema.getTable("store_sales").orElseThrow();
         assertEquals(
                 1,

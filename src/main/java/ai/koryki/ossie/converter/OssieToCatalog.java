@@ -34,12 +34,17 @@ import java.util.Set;
  *
  * <ul>
  *   <li>dataset: {@link Table} (the last part of {@code source}) and {@link Entity}
- *   <li>field whose expression is one column: {@link Column} and {@link Attribute}; the field name
- *       is the attribute name, the column the attribute's {@code column}
+ *   <li>field whose expression is one column: {@link Column} and {@link Attribute}; the attribute
+ *       name is the field name in KQL's form, the column the attribute's {@code column}
+ *   <li>names: KQL has lower-case names only, so a name is lower-cased and made of {@code
+ *       [a-z0-9_]}. The stored spelling of a table or column follows SQL: written without quotes
+ *       it is lower case (every engine reaches its own spelling with it), written in quotes it
+ *       is kept, and the renderer quotes it again
  *   <li>{@code primary_key}: {@code pkPos} of the columns; {@code unique_keys}: unique {@link
  *       Index}
  *   <li>relationship: {@link Relation} and {@link Link}, with the field names resolved to columns
- *   <li>the qualifier of {@code source} that all datasets share: {@code schemaPrefix}
+ *   <li>the schema of {@code source}, if all datasets share it: {@code schemaPrefix}, one name. A
+ *       database in front of it is not kept: the connection is to one
  *   <li>metric: a measure of its table, see {@link MetricsToMeasures}
  * </ul>
  *
@@ -73,14 +78,37 @@ public final class OssieToCatalog {
 
         Map<String, Built> built = new LinkedHashMap<>();
         Set<String> prefixes = new LinkedHashSet<>();
+        Set<String> entityNames = new java.util.HashSet<>();
         for (Dataset d : ossie.datasets()) {
             if (isQuery(d.source())) {
                 notes.add(d.name() + ": the source is a query, not a table; dataset skipped");
                 continue;
             }
-            List<String> parts = OssieExpressions.splitName(d.source());
-            prefixes.add(String.join(".", parts.subList(0, parts.size() - 1)));
-            Built b = dataset(d, parts.get(parts.size() - 1), notes);
+            List<OssieExpressions.Name> parts = OssieExpressions.splitParts(d.source());
+            // the prefix is one name, the schema; a database in front of it is the connection's
+            if (parts.size() > 1) {
+                prefixes.add(stored(parts.get(parts.size() - 2)));
+            } else {
+                prefixes.add("");
+            }
+            if (parts.size() > 2) {
+                String database =
+                        parts.subList(0, parts.size() - 2).stream()
+                                .map(OssieExpressions.Name::text)
+                                .collect(java.util.stream.Collectors.joining("."));
+                String note =
+                        "the source qualifier '"
+                                + database
+                                + "' is not kept; the connection says which database";
+                if (!notes.contains(note)) {
+                    notes.add(note);
+                }
+            }
+            String entityName = unique(kqlName(d.name()), entityNames);
+            if (!entityName.equals(d.name())) {
+                notes.add(d.name() + ": is called '" + entityName + "' in KQL");
+            }
+            Built b = dataset(d, stored(parts.get(parts.size() - 1)), entityName, notes);
             built.put(key(d.name()), b);
             schema.addTable(b.table);
             model.getEntities().add(b.entity);
@@ -90,8 +118,9 @@ public final class OssieToCatalog {
         } else if (prefixes.size() > 1) {
             notes.add("the sources have different qualifiers " + prefixes + "; none is kept");
         }
+        Set<String> linkNames = new java.util.HashSet<>();
         for (Relationship r : ossie.relationships()) {
-            relationship(r, built, schema, model, notes);
+            relationship(r, built, schema, model, notes, linkNames);
         }
         restore(ossie, schema, model);
         MeasureCatalog measures = MetricsToMeasures.convert(ossie, built, notes);
@@ -100,18 +129,20 @@ public final class OssieToCatalog {
 
     record Built(Table table, Entity entity, Map<String, String> columnOfField) {}
 
-    private static Built dataset(Dataset d, String tableName, List<String> notes) {
+    private static Built dataset(
+            Dataset d, String tableName, String entityName, List<String> notes) {
         Table table = new Table(tableName);
         table.setDescription(d.description());
-        Entity entity = new Entity(d.name());
+        Entity entity = new Entity(entityName);
         entity.setTable(tableName);
         entity.setDescription(d.description());
         Map<String, Column> columns = new LinkedHashMap<>();
         Map<String, String> columnOfField = new LinkedHashMap<>();
         Map<String, DataType> types = new LinkedHashMap<>();
+        Set<String> attributeNames = new java.util.HashSet<>();
         for (Field f : d.fields()) {
             Optional<String> column =
-                    f.expression().portable().flatMap(OssieExpressions::columnName);
+                    f.expression().portable().flatMap(OssieExpressions::columnRef).map(OssieToCatalog::stored);
             if (column.isEmpty()) {
                 notes.add(d.name() + "." + f.name() + ": a computed field has no column; left out");
                 continue;
@@ -119,7 +150,7 @@ public final class OssieToCatalog {
             String c = column.get();
             columnOfField.put(key(f.name()), c);
             if (f.datatype() != null) {
-                DataType earlier = types.putIfAbsent(key(c), f.datatype());
+                DataType earlier = types.putIfAbsent(c, f.datatype());
                 if (earlier != null && earlier != f.datatype()) {
                     notes.add(
                             d.name()
@@ -135,16 +166,21 @@ public final class OssieToCatalog {
                 }
             }
             columns.computeIfAbsent(
-                    key(c),
+                    c,
                     k -> {
                         Column col = new Column(c);
                         table.addColumn(col);
                         return col;
                     });
-            Attribute a = new Attribute(f.name());
+            String attribute = unique(kqlName(f.name()), attributeNames);
+            if (!attribute.equals(f.name())) {
+                notes.add(
+                        d.name() + "." + f.name() + ": is called '" + attribute + "' in KQL");
+            }
+            Attribute a = new Attribute(attribute);
             a.setLabel(f.label());
             a.setDescription(f.description());
-            if (!f.name().equals(c)) {
+            if (!attribute.equals(c)) {
                 a.setColumn(c);
             }
             entity.addColumn(a);
@@ -322,7 +358,8 @@ public final class OssieToCatalog {
             Map<String, Built> built,
             Schema schema,
             Model model,
-            List<String> notes) {
+            List<String> notes,
+            Set<String> linkNames) {
         Built from = built.get(key(r.from()));
         Built to = built.get(key(r.to()));
         if (from == null || to == null) {
@@ -341,7 +378,7 @@ public final class OssieToCatalog {
         relation.setStartColumns(start);
         relation.setEndColumns(end);
         Link link = new Link();
-        link.setName(r.name());
+        link.setName(unique(kqlName(r.name()), linkNames));
         link.setRelations(new ArrayList<>(List.of(r.name())));
         for (NonportableExtension e : r.nonportableExtensions()) {
             if (VENDOR.equalsIgnoreCase(e.vendorName())) {
@@ -372,17 +409,44 @@ public final class OssieToCatalog {
     private static Column column(
             Map<String, Column> columns, Map<String, String> columnOfField, String field) {
         String c = columnOfField.get(key(field));
-        return c == null ? null : columns.get(key(c));
+        return c == null ? null : columns.get(c);
     }
 
     /** A source that is not a (qualified) table name: whitespace or parentheses outside quotes. */
     private static boolean isQuery(String source) {
         String bare = source.replaceAll("\"([^\"]|\"\")*\"", "");
-        return bare.isBlank() || bare.matches("(?s).*[\\s()].*");
+        return source.isBlank() || bare.matches("(?s).*[\\s()].*");
     }
 
     private static String text(Object o) {
         return o == null ? null : o.toString();
+    }
+
+    /**
+     * The spelling the database stores. SQL folds a name written without quotes, and every engine
+     * either folds it to the same case it matches or ignores case, so the lower-case form reaches
+     * it on all of them. A quoted name is matched literally and keeps its case.
+     */
+    private static String stored(OssieExpressions.Name name) {
+        return name.quoted() ? name.text() : name.text().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The name in KQL, which has no quoted names: lower case, with every character outside {@code
+     * [a-z0-9_]} an underscore, and an underscore in front of a leading digit.
+     */
+    static String kqlName(String name) {
+        String n = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
+        return n.isEmpty() || Character.isDigit(n.charAt(0)) ? "_" + n : n;
+    }
+
+    /** The name, or the name with a number if {@code taken} has it: two names can fold to one. */
+    private static String unique(String name, Set<String> taken) {
+        String n = name;
+        for (int i = 2; !taken.add(n); i++) {
+            n = name + "_" + i;
+        }
+        return n;
     }
 
     private static String key(String name) {

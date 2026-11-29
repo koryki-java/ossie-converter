@@ -65,6 +65,17 @@ public final class OssieExpressions {
      * literal or a qualified name. Quoted identifiers are returned unquoted.
      */
     public static Optional<String> columnName(String expression) {
+        return columnRef(expression).map(Name::text);
+    }
+
+    /**
+     * A name and whether it was written in double quotes. SQL folds an unquoted name and matches a
+     * quoted one literally, so the two are different names when they differ in case.
+     */
+    public record Name(String text, boolean quoted) {}
+
+    /** Like {@link #columnName}, but keeps whether the identifier was quoted. */
+    public static Optional<Name> columnRef(String expression) {
         OssieExpressionParser.ExpressionContext tree;
         try {
             tree = parse(expression);
@@ -75,16 +86,20 @@ public final class OssieExpressions {
                 && valueOnly.valueExpr() instanceof OssieExpressionParser.PrimaryValueContext pv
                 && pv.primary() instanceof OssieExpressionParser.ReferencePrimaryContext ref
                 && ref.qualifiedName().identifier().size() == 1) {
-            return Optional.of(unquote(ref.qualifiedName().identifier(0).getText()));
+            String text = ref.qualifiedName().identifier(0).getText();
+            return Optional.of(new Name(unquote(text), !text.equals(unquote(text))));
         }
         return Optional.empty();
     }
 
     /**
-     * The identifier as an expression: unchanged if it is a plain column reference, else quoted.
+     * The identifier as an expression: unchanged if it is a plain, lower-case column reference,
+     * else quoted.
      */
     public static String identifier(String name) {
-        if (columnName(name).filter(name::equals).isPresent()) {
+        // written bare, a name is folded: only an all-lower-case one comes back as it is
+        if (columnName(name).filter(name::equals).isPresent()
+                && name.equals(name.toLowerCase(java.util.Locale.ROOT))) {
             return name;
         }
         return "\"" + name.replace("\"", "\"\"") + "\"";
@@ -236,12 +251,19 @@ public final class OssieExpressions {
 
     /** Splits a dotted name at the dots outside double quotes, and unquotes the parts. */
     public static List<String> splitName(String dotted) {
-        List<String> parts = new ArrayList<>();
+        return splitParts(dotted).stream().map(Name::text).toList();
+    }
+
+    /** Like {@link #splitName}, but each part says whether it was quoted. */
+    public static List<Name> splitParts(String dotted) {
+        List<Name> parts = new ArrayList<>();
         StringBuilder part = new StringBuilder();
         boolean quoted = false;
+        boolean wasQuoted = false;
         for (int i = 0; i < dotted.length(); i++) {
             char c = dotted.charAt(i);
             if (c == '"') {
+                wasQuoted = true;
                 if (quoted && i + 1 < dotted.length() && dotted.charAt(i + 1) == '"') {
                     part.append('"');
                     i++;
@@ -249,13 +271,14 @@ public final class OssieExpressions {
                     quoted = !quoted;
                 }
             } else if (c == '.' && !quoted) {
-                parts.add(part.toString());
+                parts.add(new Name(part.toString(), wasQuoted));
                 part.setLength(0);
+                wasQuoted = false;
             } else {
                 part.append(c);
             }
         }
-        parts.add(part.toString());
+        parts.add(new Name(part.toString(), wasQuoted));
         return parts;
     }
 

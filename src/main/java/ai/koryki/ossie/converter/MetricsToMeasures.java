@@ -48,7 +48,8 @@ final class MetricsToMeasures {
     /** The dialect of a measure that Ossie's own expression language cannot say. */
     static final String KQL = "KQL";
 
-    private static final Pattern PLAIN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    /** A name that can stand bare in an expression: it is folded, so only lower case is safe. */
+    private static final Pattern PLAIN = Pattern.compile("[a-z_][a-z0-9_]*");
 
     private MetricsToMeasures() {}
 
@@ -187,7 +188,8 @@ final class MetricsToMeasures {
                 return column(b, parts.get(0));
             }
             if (parts.size() == 2 && parts.get(0).equalsIgnoreCase("source")) {
-                return plain(parts.get(1));
+                // an unquoted name is folded; whether it was quoted is not known here
+                return plain(parts.get(1).toLowerCase(Locale.ROOT));
             }
             return null;
         };

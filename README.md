@@ -105,3 +105,15 @@ OssieIO.write(o.model(), Path.of("out.yaml"));
 ```bash
 ./gradlew build
 ```
+
+## Names: KQL's and the database's
+
+KQL has lower-case names only; the database has its own spelling. The catalog keeps both: an entity's
+or attribute's name is the KQL name, its `table` or `column` the spelling the database stores.
+
+- The KQL name is the Ossie name in lower case, every character outside `[a-z0-9_]` an underscore
+  (`Order Date` is `order_date`). Two names that become one get a number (`order_date_2`); a note says so.
+- The stored spelling follows SQL: written without quotes, a name is lower case (every engine reaches its
+  own spelling with it); written in quotes (`"Order Date"`) it keeps its case, and the renderer quotes it.
+- `schemaPrefix` is one name, the schema. A database in front of it (`db.schema.table`) is not kept:
+  the connection says which database.
