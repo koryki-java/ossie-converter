@@ -369,6 +369,9 @@ final class MetricsToMeasures {
         measure.setLabel(stashed.getLabel());
         measure.setComment(stashed.getComment());
         measure.setConceptRef(stashed.getConceptRef());
+        // The tables a measure joins have no place in an Ossie metric, whose expression reads the
+        // fields of its dataset; they travel in the stash with the expression that names their aliases.
+        measure.setJoins(stashed.getJoins());
         measure.setDescription(KorykiStash.restoreDescription(stash, m.description()));
         if (stashed.getConcept() != null
                 && (m.datatype() == null
