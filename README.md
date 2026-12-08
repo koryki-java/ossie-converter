@@ -37,6 +37,11 @@ across datasets, a window metric or a name that is already a column of the table
 In the other direction every measure becomes a dataset-scoped metric: columns are renamed to the fields
 that expose them, a column no field exposes is written `source.column`.
 
+The tables a measure joins (`joins`: alias, entity, link) have no place in an Ossie metric, whose expression reads the
+fields of its dataset. They travel in the `KORYKI` extension of the metric with the rest of the measure, and come back
+with it, so a measure that joins a table (`p.category_id` of a `products` join) survives the round trip. Another
+Ossie tool sees the expression and not the join.
+
 ### Expressions: Ossie's functions in KQL
 
 `koryki-core` has no aliases, so a function that Ossie names differently is translated here
