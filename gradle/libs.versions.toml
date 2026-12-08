@@ -10,7 +10,7 @@ ojdbc = "23.26.4.0.0"
 snowflake-jdbc = "4.4.1"
 # the dialects are published with core; core 0.5.0 itself is replaced by the same snapshot
 koryki-dialects = "0.5.1"
-koryki-northwind-catalog = "0.5.3-SNAPSHOT"
+koryki-northwind-catalog = "0.5.3"
 spotless = "8.10.4"
 google-java-format = "1.36.1"
 
