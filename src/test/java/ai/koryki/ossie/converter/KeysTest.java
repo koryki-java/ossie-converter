@@ -73,7 +73,6 @@ class KeysTest {
     void theKeysOfADatasetAreThoseOfItsTable() {
         Table t = cust(OssieToCatalog.convert(OssieIO.read(MODEL)));
         assertEquals(List.of("cust_id"), t.getPrimaryKey());
-        assertEquals(List.of(1, 0, 0, 0), t.getColumns().stream().map(Column::getPkPos).toList());
         assertEquals(List.of(List.of("email"), List.of("country", "tax_id")), t.getUniqueKeys());
         assertNull(t.getIndexes(), "a key is no access path");
     }
@@ -158,14 +157,19 @@ class KeysTest {
         assertTrue(c.notes().stream().anyMatch(n -> n.contains("uq_b")), c.notes().toString());
     }
 
+    /** An edited primary key over a column the extension calls nullable: Ossie's key wins. */
     @Test
-    void aKeyOverANullableColumnKeepsTheOlderForm() {
+    void aPrimaryKeyOfOssieIsNotNullable() {
         Table t = new Table("t");
         Schema s = schema(t);
-        t.getColumns().get(0).setPkPos(1);
         t.getColumns().get(0).setNullable(true);
-        Table back = back(CatalogToOssie.convert(s, null).model());
-        assertNull(back.getPrimaryKey());
-        assertEquals(List.of("id"), Tables.primaryKey(back));
+        String yaml = OssieIO.toYaml(CatalogToOssie.convert(s, null).model());
+        assertTrue(yaml.contains("  fields:"), yaml);
+        String edited = yaml.replaceFirst("( +)fields:", "$1primary_key: [id]\n$1fields:");
+        CatalogConversion c = OssieToCatalog.convert(OssieIO.read(edited));
+        TableKeys.check(c.schema());
+        Table back = c.schema().getTables().get(0);
+        assertEquals(List.of("id"), back.getPrimaryKey());
+        assertNull(back.getColumns().get(0).getNullable());
     }
 }

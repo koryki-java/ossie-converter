@@ -306,7 +306,7 @@ public final class CatalogToOssie {
             Map<String, Object> m = KorykiStash.map(c);
             boolean unexposed = exposed.stream().noneMatch(x -> x.equalsIgnoreCase(c.getName()));
             if (unexposed
-                    || m.keySet().stream().anyMatch(k -> !k.equals("name") && !k.equals("pkPos"))) {
+                    || m.keySet().stream().anyMatch(k -> !k.equals("name"))) {
                 columns.add(m);
             }
         }

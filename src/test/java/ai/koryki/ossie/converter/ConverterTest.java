@@ -99,20 +99,7 @@ class ConverterTest {
         Schema schema = c.schema();
         assertEquals("public", schema.getSchemaPrefix());
         Table sales = Tables.find(schema, "store_sales").orElseThrow();
-        assertEquals(
-                1,
-                sales.getColumns().stream()
-                        .filter(x -> x.getName().equals("ss_item_sk"))
-                        .findFirst()
-                        .map(Column::getPkPos)
-                        .orElseThrow());
-        assertEquals(
-                2,
-                sales.getColumns().stream()
-                        .filter(x -> x.getName().equals("ss_ticket_number"))
-                        .findFirst()
-                        .map(Column::getPkPos)
-                        .orElseThrow());
+        assertEquals(List.of("ss_item_sk", "ss_ticket_number"), sales.getPrimaryKey());
         assertFalse(schema.getRelations().isEmpty());
         Relation r = schema.getRelations().get(0);
         assertTrue(Tables.find(schema, r.getStartTable()).isPresent());
@@ -156,8 +143,8 @@ class ConverterTest {
         Schema s = new Schema("shop");
         Table a = new Table("a");
         Column id = new Column("Order Id");
-        id.setPkPos(1);
         a.addColumn(id);
+        a.setPrimaryKey(List.of("Order Id"));
         a.addColumn(new Column("b_id"));
         Table b = new Table("b");
         b.addColumn(new Column("id"));
