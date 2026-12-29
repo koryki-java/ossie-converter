@@ -63,6 +63,15 @@ class KorykiRoundTripTest {
         }
     }
 
+    /** The schema with each primary key said by its table: how it comes back, whatever said it. */
+    private static Schema stated(Schema schema) {
+        for (var t : schema.getTables()) {
+            List<String> key = ai.koryki.catalog.Tables.primaryKey(t);
+            t.setPrimaryKey(key.isEmpty() ? null : key);
+        }
+        return schema;
+    }
+
     @Test
     void theSchemaComesBackAsItWas() {
         Schema schema = CatalogLoader.db(ROOT);
@@ -71,7 +80,7 @@ class KorykiRoundTripTest {
         assertEquals(List.of(), OssieValidator.validate(o.model()));
 
         CatalogConversion c = back(o);
-        same(KorykiStash.map(schema), KorykiStash.map(c.schema()));
+        same(KorykiStash.map(stated(schema)), KorykiStash.map(c.schema()));
     }
 
     @Test
@@ -101,7 +110,7 @@ class KorykiRoundTripTest {
     void withoutAModelTheSchemaStillComesBack() {
         Schema schema = CatalogLoader.db(ROOT);
         CatalogConversion c = back(CatalogToOssie.convert(schema, null));
-        same(KorykiStash.map(schema), KorykiStash.map(c.schema()));
+        same(KorykiStash.map(stated(schema)), KorykiStash.map(c.schema()));
     }
 
     @Test

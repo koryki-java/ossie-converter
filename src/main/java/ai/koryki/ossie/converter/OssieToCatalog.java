@@ -8,7 +8,6 @@ import ai.koryki.catalog.domain.Model;
 import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Concept;
 import ai.koryki.catalog.schema.Index;
-import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
@@ -42,8 +41,8 @@ import java.util.Set;
  *       [a-z0-9_]}. The stored spelling of a table or column follows SQL: written without quotes it
  *       is lower case (every engine reaches its own spelling with it), written in quotes it is
  *       kept, and the renderer quotes it again
- *   <li>{@code primary_key}: {@code pkPos} of the columns; {@code unique_keys}: unique {@link
- *       Index}
+ *   <li>{@code primary_key}: {@link Table#getPrimaryKey}, and {@code pkPos} of the columns; {@code
+ *       unique_keys}: {@link Table#getUniqueKeys}, or the unique {@link Index} the extension has
  *   <li>relationship: {@link Relation} and {@link Link}, with the field names resolved to columns
  *   <li>the schema of {@code source}: {@code schemaPrefix}, one name, if all datasets share it;
  *       else the {@link Table#getQualifier qualifier} of each table. A database in front of it is
@@ -262,42 +261,96 @@ public final class OssieToCatalog {
             }
             entity.addColumn(a);
         }
-        int pos = 1;
-        for (String name : d.primaryKey()) {
-            Column c = column(columns, columnOfField, name);
-            if (c == null) {
-                notes.add(d.name() + ".primary_key: '" + name + "' is not a column; left out");
-            } else {
-                c.setPkPos(pos++);
-            }
-        }
-        List<Index> indexes = new ArrayList<>();
-        for (List<String> uk : d.uniqueKeys()) {
-            List<IndexKey> keys = new ArrayList<>();
-            for (String name : uk) {
-                Column c = column(columns, columnOfField, name);
-                if (c != null) {
-                    keys.add(new IndexKey(c.getName(), null, null));
-                }
-            }
-            if (keys.size() == uk.size()) {
-                Index index = new Index(tableName + "_uk" + (indexes.size() + 1), null, keys);
-                index.setUnique(true);
-                indexes.add(index);
-            } else {
-                notes.add(
-                        d.name()
-                                + ".unique_keys "
-                                + uk
-                                + ": names a field that is no column (computed or unknown); left out");
-            }
-        }
-        if (!indexes.isEmpty()) {
-            table.setIndexes(indexes);
-        }
         restore(d, table, entity);
+        keys(d, table, columnOfField, notes);
         types.forEach((column, type) -> setType(columns.get(column), type));
         return new Built(table, entity, columnOfField);
+    }
+
+    /**
+     * The keys, which Ossie says: what the extension has besides is only what Ossie could not. A
+     * key that names a field without a column is left out whole, for a part of a key is none.
+     */
+    private static void keys(
+            Dataset d, Table table, Map<String, String> columnOfField, List<String> notes) {
+        // of the extension, where it is restored
+        List<String> hiddenPrimary = table.getPrimaryKey();
+        List<List<String>> unique = new ArrayList<>();
+        int i = 0;
+        for (List<String> uk : d.uniqueKeys()) {
+            List<String> key =
+                    columnsOfKey(d.name() + ".unique_keys[" + i++ + "]", uk, columnOfField, notes);
+            if (key != null) {
+                unique.add(key);
+            }
+        }
+        List<List<String>> said = List.copyOf(unique);
+        if (table.getIndexes() != null) {
+            for (Index index : table.getIndexes()) {
+                List<String> columns = CatalogToOssie.uniqueColumns(index);
+                if (columns == null || !columnOfField.values().containsAll(columns)) {
+                    continue;
+                }
+                if (said.stream().anyMatch(k -> CatalogToOssie.sameNames(k, columns))) {
+                    // the index says it, as before
+                    unique.removeIf(k -> CatalogToOssie.sameNames(k, columns));
+                } else {
+                    index.setUnique(null);
+                    notes.add(
+                            d.name()
+                                    + ": the index '"
+                                    + index.getName()
+                                    + "' is no unique one any more, unique_keys does not have "
+                                    + columns);
+                }
+            }
+        }
+        if (table.getUniqueKeys() != null) {
+            unique.addAll(table.getUniqueKeys());
+        }
+        table.setUniqueKeys(unique.isEmpty() ? null : unique);
+
+        List<String> primary =
+                d.primaryKey().isEmpty()
+                        ? hiddenPrimary
+                        : columnsOfKey(
+                                d.name() + ".primary_key", d.primaryKey(), columnOfField, notes);
+        List<String> key = primary == null ? List.of() : primary;
+        // the positions as well, for a reader that still asks the columns
+        table.getColumns().forEach(c -> c.setPkPos(key.indexOf(c.getName()) + 1));
+        boolean nullable =
+                table.getColumns().stream()
+                        .anyMatch(
+                                c ->
+                                        key.contains(c.getName())
+                                                && Boolean.TRUE.equals(c.getNullable()));
+        // the catalog refuses a primaryKey over a nullable column, and takes the older form
+        table.setPrimaryKey(key.isEmpty() || nullable ? null : key);
+    }
+
+    private static List<String> columnsOfKey(
+            String path,
+            List<String> fields,
+            Map<String, String> columnOfField,
+            List<String> notes) {
+        List<String> columns = new ArrayList<>();
+        for (String f : fields) {
+            String c = columnOfField.get(key(f));
+            if (c == null || columns.contains(c)) {
+                notes.add(
+                        path
+                                + " "
+                                + fields
+                                + ": '"
+                                + f
+                                + (c == null
+                                        ? "' is no column (computed or unknown); key left out"
+                                        : "' is a column the key has already; key left out"));
+                return null;
+            }
+            columns.add(c);
+        }
+        return columns;
     }
 
     /**
@@ -337,6 +390,8 @@ public final class OssieToCatalog {
         if (st.getIndexes() != null && !st.getIndexes().isEmpty()) {
             table.setIndexes(st.getIndexes());
         }
+        table.setPrimaryKey(st.getPrimaryKey());
+        table.setUniqueKeys(st.getUniqueKeys());
         Map<String, Object> e = KorykiStash.sub(stash, "entity");
         Entity se = KorykiStash.bean(e, Entity.class);
         entity.setLabel(se.getLabel());
@@ -489,12 +544,6 @@ public final class OssieToCatalog {
             columns.add(c);
         }
         return columns;
-    }
-
-    private static Column column(
-            Map<String, Column> columns, Map<String, String> columnOfField, String field) {
-        String c = columnOfField.get(key(field));
-        return c == null ? null : columns.get(c);
     }
 
     /** A source that is not a (qualified) table name: whitespace or parentheses outside quotes. */

@@ -1,5 +1,6 @@
 package ai.koryki.ossie.converter;
 
+import ai.koryki.catalog.Indexes;
 import ai.koryki.catalog.SchemaToModel;
 import ai.koryki.catalog.TableNames;
 import ai.koryki.catalog.Tables;
@@ -23,11 +24,11 @@ import ai.koryki.ossie.model.NonportableExtension;
 import ai.koryki.ossie.model.OssieModel;
 import ai.koryki.ossie.model.Relationship;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * koryki catalog to Ossie (Layer 1); the inverse of {@link OssieToCatalog}.
@@ -214,21 +215,35 @@ public final class CatalogToOssie {
                             List.of()));
             synthetic.add(c.getName());
         }
-        List<String> primaryKey =
-                table.getColumns().stream()
-                        .filter(c -> c.getPkPos() > 0)
-                        .sorted(Comparator.comparingInt(Column::getPkPos))
-                        .map(c -> fieldOfColumn.get(key(c.getName())))
-                        .toList();
-        if (primaryKey.contains(null)) {
+        List<String> primaryKey = fields(Tables.primaryKey(table), fieldOfColumn);
+        Map<String, Object> hiddenKeys = new LinkedHashMap<>();
+        if (primaryKey == null) {
             notes.add(entity.getName() + ": a primary key column has no field; key left out");
+            hiddenKeys.put("primaryKey", Tables.primaryKey(table));
             primaryKey = List.of();
         }
         List<List<String>> uniqueKeys = new ArrayList<>();
+        List<List<String>> hidden = new ArrayList<>();
+        if (table.getUniqueKeys() != null) {
+            for (List<String> columnsOfKey : table.getUniqueKeys()) {
+                List<String> key = fields(columnsOfKey, fieldOfColumn);
+                if (key == null) {
+                    notes.add(
+                            entity.getName() + ": a unique key column has no field; key left out");
+                    hidden.add(columnsOfKey);
+                } else {
+                    uniqueKeys.add(key);
+                }
+            }
+        }
+        KorykiStash.put(hiddenKeys, "uniqueKeys", hidden);
         if (table.getIndexes() != null) {
             for (Index index : table.getIndexes()) {
-                List<String> key = uniqueKey(index, fieldOfColumn);
-                if (key != null) {
+                List<String> columnsOfKey = uniqueColumns(index);
+                List<String> key =
+                        columnsOfKey == null ? null : fields(columnsOfKey, fieldOfColumn);
+                // a key the table states too is one key
+                if (key != null && uniqueKeys.stream().noneMatch(k -> sameNames(k, key))) {
                     uniqueKeys.add(key);
                 }
             }
@@ -239,7 +254,7 @@ public final class CatalogToOssie {
         String source =
                 sourceParts.stream()
                         .map(OssieExpressions::identifier)
-                        .collect(java.util.stream.Collectors.joining("."));
+                        .collect(Collectors.joining("."));
         String exported =
                 first(
                         entity.getDescription(),
@@ -255,14 +270,21 @@ public final class CatalogToOssie {
                 null,
                 fields,
                 List.of(),
-                KorykiStash.write(stash(table, entity, synthetic, exported)));
+                KorykiStash.write(stash(table, entity, synthetic, exported, hiddenKeys)));
     }
 
     /** What Ossie has no place for in a table, its entity and their columns and attributes. */
     private static Map<String, Object> stash(
-            Table table, Entity entity, List<String> synthetic, String exported) {
+            Table table,
+            Entity entity,
+            List<String> synthetic,
+            String exported,
+            Map<String, Object> hiddenKeys) {
         Map<String, Object> data = new LinkedHashMap<>();
-        Map<String, Object> t = KorykiStash.map(table, "name", "columns");
+        Map<String, Object> t =
+                KorykiStash.map(table, "name", "columns", "primaryKey", "uniqueKeys");
+        // the keys are Ossie's to say; here are only those it cannot, for want of a field
+        t.putAll(hiddenKeys);
         KorykiStash.describe(t, table.getDescription(), exported);
         List<String> exposed = new ArrayList<>();
         for (Attribute a : entity.getAttributes()) {
@@ -302,25 +324,24 @@ public final class CatalogToOssie {
         return data;
     }
 
-    /**
-     * The fields of a unique index over plain columns, else null: expression and path keys stay.
-     */
-    private static List<String> uniqueKey(Index index, Map<String, String> fieldOfColumn) {
-        if (!Boolean.TRUE.equals(index.getUnique()) || index.getWhere() != null) {
+    /** The columns of a unique index over all rows and plain columns, else null. */
+    static List<String> uniqueColumns(Index index) {
+        if (!Boolean.TRUE.equals(index.getUnique())
+                || !Indexes.coversAllRows(index)
+                || index.getKeys().isEmpty()
+                || index.getKeys().stream()
+                        .anyMatch(k -> k.getColumn() == null || Indexes.hasPath(k))) {
             return null;
         }
-        List<String> key = new ArrayList<>();
-        for (IndexKey k : index.getKeys()) {
-            String field =
-                    k.getPath() == null && k.getColumn() != null
-                            ? fieldOfColumn.get(key(k.getColumn()))
-                            : null;
-            if (field == null) {
-                return null;
-            }
-            key.add(field);
-        }
-        return key.isEmpty() ? null : key;
+        return index.getKeys().stream().map(IndexKey::getColumn).toList();
+    }
+
+    /** Whether two keys name the same columns or fields, in any order and case. */
+    static boolean sameNames(List<String> a, List<String> b) {
+        return a.stream()
+                .map(CatalogToOssie::key)
+                .collect(Collectors.toSet())
+                .equals(b.stream().map(CatalogToOssie::key).collect(Collectors.toSet()));
     }
 
     private static Relationship relationship(
