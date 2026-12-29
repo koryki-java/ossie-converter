@@ -15,7 +15,7 @@ copied unchanged into `src/main/antlr/ai/koryki/ossie/expression/`.
 | `source` qualifier shared by all datasets | `Schema.schemaPrefix` |
 | field whose expression is one column | `Column` and `Attribute` (`name` = field, `column` = the column) |
 | `primary_key` | `Table.primaryKey` |
-| `unique_keys` | `Table.uniqueKeys`; a unique `Index` over plain columns is exported as one too |
+| `unique_keys` | `Table.uniqueKeys`; an `Index` is no key and stays in the extension |
 | relationship | `Relation` and `Link`; field names are resolved to columns |
 | `label`, `description` | the same on `Attribute`, `Entity`, `Table` |
 | metric: one aggregate over one dataset | `Measure` of its table (`CatalogConversion.measures()`) |

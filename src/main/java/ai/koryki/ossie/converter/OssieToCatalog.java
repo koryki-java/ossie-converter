@@ -7,7 +7,6 @@ import ai.koryki.catalog.domain.Link;
 import ai.koryki.catalog.domain.Model;
 import ai.koryki.catalog.schema.Column;
 import ai.koryki.catalog.schema.Concept;
-import ai.koryki.catalog.schema.Index;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
@@ -42,7 +41,7 @@ import java.util.Set;
  *       is lower case (every engine reaches its own spelling with it), written in quotes it is
  *       kept, and the renderer quotes it again
  *   <li>{@code primary_key}: {@link Table#getPrimaryKey}; {@code unique_keys}: {@link
- *       Table#getUniqueKeys}, or the unique {@link Index} the extension has
+ *       Table#getUniqueKeys}
  *   <li>relationship: {@link Relation} and {@link Link}, with the field names resolved to columns
  *   <li>the schema of {@code source}: {@code schemaPrefix}, one name, if all datasets share it;
  *       else the {@link Table#getQualifier qualifier} of each table. A database in front of it is
@@ -282,27 +281,6 @@ public final class OssieToCatalog {
                     columnsOfKey(d.name() + ".unique_keys[" + i++ + "]", uk, columnOfField, notes);
             if (key != null) {
                 unique.add(key);
-            }
-        }
-        List<List<String>> said = List.copyOf(unique);
-        if (table.getIndexes() != null) {
-            for (Index index : table.getIndexes()) {
-                List<String> columns = CatalogToOssie.uniqueColumns(index);
-                if (columns == null || !columnOfField.values().containsAll(columns)) {
-                    continue;
-                }
-                if (said.stream().anyMatch(k -> CatalogToOssie.sameNames(k, columns))) {
-                    // the index says it, as before
-                    unique.removeIf(k -> CatalogToOssie.sameNames(k, columns));
-                } else {
-                    index.setUnique(null);
-                    notes.add(
-                            d.name()
-                                    + ": the index '"
-                                    + index.getName()
-                                    + "' is no unique one any more, unique_keys does not have "
-                                    + columns);
-                }
             }
         }
         if (table.getUniqueKeys() != null) {

@@ -1,6 +1,5 @@
 package ai.koryki.ossie.converter;
 
-import ai.koryki.catalog.Indexes;
 import ai.koryki.catalog.SchemaToModel;
 import ai.koryki.catalog.TableNames;
 import ai.koryki.catalog.Tables;
@@ -8,8 +7,6 @@ import ai.koryki.catalog.domain.Attribute;
 import ai.koryki.catalog.domain.Entity;
 import ai.koryki.catalog.domain.Model;
 import ai.koryki.catalog.schema.Column;
-import ai.koryki.catalog.schema.Index;
-import ai.koryki.catalog.schema.IndexKey;
 import ai.koryki.catalog.schema.Relation;
 import ai.koryki.catalog.schema.Schema;
 import ai.koryki.catalog.schema.Table;
@@ -237,17 +234,6 @@ public final class CatalogToOssie {
             }
         }
         KorykiStash.put(hiddenKeys, "uniqueKeys", hidden);
-        if (table.getIndexes() != null) {
-            for (Index index : table.getIndexes()) {
-                List<String> columnsOfKey = uniqueColumns(index);
-                List<String> key =
-                        columnsOfKey == null ? null : fields(columnsOfKey, fieldOfColumn);
-                // a key the table states too is one key
-                if (key != null && uniqueKeys.stream().noneMatch(k -> sameNames(k, key))) {
-                    uniqueKeys.add(key);
-                }
-            }
-        }
         // each part is one name and is quoted as it needs
         List<String> sourceParts = new ArrayList<>(TableNames.qualifier(schema, table));
         sourceParts.add(table.getName());
@@ -305,8 +291,7 @@ public final class CatalogToOssie {
         for (Column c : table.getColumns()) {
             Map<String, Object> m = KorykiStash.map(c);
             boolean unexposed = exposed.stream().noneMatch(x -> x.equalsIgnoreCase(c.getName()));
-            if (unexposed
-                    || m.keySet().stream().anyMatch(k -> !k.equals("name"))) {
+            if (unexposed || m.keySet().stream().anyMatch(k -> !k.equals("name"))) {
                 columns.add(m);
             }
         }
@@ -322,26 +307,6 @@ public final class CatalogToOssie {
         KorykiStash.put(data, "attributes", attributes);
         KorykiStash.put(data, "syntheticFields", synthetic);
         return data;
-    }
-
-    /** The columns of a unique index over all rows and plain columns, else null. */
-    static List<String> uniqueColumns(Index index) {
-        if (!Boolean.TRUE.equals(index.getUnique())
-                || !Indexes.coversAllRows(index)
-                || index.getKeys().isEmpty()
-                || index.getKeys().stream()
-                        .anyMatch(k -> k.getColumn() == null || Indexes.hasPath(k))) {
-            return null;
-        }
-        return index.getKeys().stream().map(IndexKey::getColumn).toList();
-    }
-
-    /** Whether two keys name the same columns or fields, in any order and case. */
-    static boolean sameNames(List<String> a, List<String> b) {
-        return a.stream()
-                .map(CatalogToOssie::key)
-                .collect(Collectors.toSet())
-                .equals(b.stream().map(CatalogToOssie::key).collect(Collectors.toSet()));
     }
 
     private static Relationship relationship(

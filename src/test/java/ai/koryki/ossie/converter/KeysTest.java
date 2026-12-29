@@ -57,10 +57,8 @@ class KeysTest {
         return s;
     }
 
-    private static Index unique(String name, String column) {
-        Index i = new Index(name, "btree", List.of(new IndexKey(column, null, null)));
-        i.setUnique(true);
-        return i;
+    private static Index index(String name, String column) {
+        return new Index(name, "btree", List.of(new IndexKey(column, null, null)));
     }
 
     private static Table back(OssieModel m) {
@@ -91,33 +89,21 @@ class KeysTest {
     }
 
     @Test
-    void statedKeysAndUniqueIndexesComeBackAsTheyWere() {
+    void keysAndIndexesComeBackAsTheyWere() {
         Table t = new Table("t");
         Schema s = schema(t);
         t.setPrimaryKey(List.of("id"));
         t.setUniqueKeys(List.of(List.of("a", "b")));
-        t.setIndexes(List.of(unique("uq_b", "b")));
+        t.setIndexes(List.of(index("ix_b", "b")));
 
         OssieModel m = CatalogToOssie.convert(s, null).model();
         assertEquals(List.of("id"), m.datasets().get(0).primaryKey());
-        assertEquals(List.of(List.of("a", "b"), List.of("b")), m.datasets().get(0).uniqueKeys());
+        assertEquals(List.of(List.of("a", "b")), m.datasets().get(0).uniqueKeys());
 
         Table back = back(m);
         assertEquals(List.of("id"), back.getPrimaryKey());
         assertEquals(List.of(List.of("a", "b")), back.getUniqueKeys());
-        assertEquals("uq_b", back.getIndexes().get(0).getName());
-        assertEquals(true, back.getIndexes().get(0).getUnique());
-    }
-
-    @Test
-    void aKeySaidTwiceIsExportedOnce() {
-        Table t = new Table("t");
-        Schema s = schema(t);
-        t.setUniqueKeys(List.of(List.of("b")));
-        t.setIndexes(List.of(unique("uq_b", "b")));
-        assertEquals(
-                List.of(List.of("b")),
-                CatalogToOssie.convert(s, null).model().datasets().get(0).uniqueKeys());
+        assertEquals("ix_b", back.getIndexes().get(0).getName());
     }
 
     /** What Ossie says of the keys wins over the extension. */
@@ -125,7 +111,8 @@ class KeysTest {
     void anEditedUniqueKeyIsNotUndoneByTheExtension() {
         Table t = new Table("t");
         Schema s = schema(t);
-        t.setIndexes(List.of(unique("uq_b", "b")));
+        t.setUniqueKeys(List.of(List.of("b")));
+        t.setIndexes(List.of(index("ix_b", "b")));
         String yaml = OssieIO.toYaml(CatalogToOssie.convert(s, null).model());
         OssieModel m = OssieIO.read(yaml);
         var d = m.datasets().get(0);
@@ -153,8 +140,7 @@ class KeysTest {
                                 m.nonportableExtensions()));
         Table back = c.schema().getTables().get(0);
         assertEquals(List.of(List.of("a")), Tables.uniqueKeys(back));
-        assertEquals("uq_b", back.getIndexes().get(0).getName(), "the access path stays");
-        assertTrue(c.notes().stream().anyMatch(n -> n.contains("uq_b")), c.notes().toString());
+        assertEquals("ix_b", back.getIndexes().get(0).getName(), "the access path stays");
     }
 
     /** An edited primary key over a column the extension calls nullable: Ossie's key wins. */
